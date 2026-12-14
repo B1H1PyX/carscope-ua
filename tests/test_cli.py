@@ -23,9 +23,10 @@ def db_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def test_export_command(db_url: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    sessions = make_session_factory(make_engine(db_url))
-    with sessions.begin() as session:
+    engine = make_engine(db_url)
+    with make_session_factory(engine).begin() as session:
         ListingRepository(session).upsert([make_listing("1")], datetime.now(UTC))
+    engine.dispose()
     out = tmp_path / "out"
     assert cli.main(["export", "--out", str(out)]) == 0
     assert json.loads(capsys.readouterr().out) == {"listings": 1, "cross_posted": 0}

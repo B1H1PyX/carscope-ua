@@ -32,7 +32,8 @@ SOURCES: dict[str, type[AutoRiaSource] | type[OlxSource]] = {
 async def _scrape(
     names: list[str], pages: int | None, delay: float, minutes: float | None
 ) -> list[dict[str, object]]:
-    sessions = make_session_factory(make_engine())
+    engine = make_engine()
+    sessions = make_session_factory(engine)
     async with httpx.AsyncClient() as plain:
         rates = await fetch_rates(plain)
     deadline = datetime.now(UTC) + timedelta(minutes=minutes) if minutes else None
@@ -47,6 +48,7 @@ async def _scrape(
                 for source in sources
             )
         )
+    engine.dispose()
     return [asdict(report) for report in reports]
 
 
@@ -87,10 +89,15 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(reports, ensure_ascii=False, indent=2))
         return 0 if any(int(str(r["pages_ok"])) for r in reports) else 1
 
-    sessions = make_session_factory(make_engine())
+    engine = make_engine()
+    sessions = make_session_factory(engine)
     if args.command == "export":
-        with sessions.begin() as session:
-            result = export(ListingRepository(session), args.out)
+        try:
+            with sessions.begin() as session:
+                result = export(ListingRepository(session), args.out)
+        finally:
+            # Close pooled SQLite connections now, not whenever they are collected.
+            engine.dispose()
         print(json.dumps(result))
         return 0
 
