@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-14
+
+### Added
+- Full crawl: every AUTO.RIA search page (about 300 000 cars) and the whole OLX catalogue, instead of the
+  newest 20 pages of each.
+- OLX price-band splitting: OLX shows at most 1000 ads per query, so bands with more ads are halved until
+  each one fits. Source adapters now plan their crawl as a generator that sees every parsed page.
+- Both sources are crawled side by side; `carscope scrape --minutes` stops a run in time to publish.
+- Resumable AUTO.RIA sweep: the crawl position is saved, and the next run re-reads the newest pages and then
+  continues from there.
+- English version of the dashboard: UA/EN switch in the header, `?lang=en` links, saved choice, `<html lang>`,
+  romanised cities and villages, English oblast names.
+
+### Changed
+- Dashboard data is columnar (`cars.json`, strings stored once) with links, photos and price histories in
+  `details/<n>.json` files loaded on demand, so a few hundred thousand cars fit in the browser.
+- Faster aggregation for large selections: typed-array sorting, one shared collator, no per-model search.
+- The database is kept as an asset of the `database` release instead of a `data` branch.
+- `carscope scrape --pages` is optional; without it every page is crawled.
+- README is in English only.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
