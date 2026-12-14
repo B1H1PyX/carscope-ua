@@ -18,3 +18,4 @@ web/dist/
 web/public/data/
 .DS_Store
 .claude/
+web/tsconfig.tsbuildinfo

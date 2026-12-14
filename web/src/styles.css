@@ -54,6 +54,12 @@ h3 { font-size: 15px; font-weight: 600; }
 .brand { font-weight: 700; font-size: 18px; color: var(--text-primary); text-decoration: none; white-space: nowrap; }
 .logo { color: var(--series-1); }
 .gh { font-weight: 600; text-decoration: none; }
+.lang {
+  margin-left: auto; padding: 4px 10px; border-radius: 999px; font: inherit; font-size: 13px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--text-primary);
+}
+.lang:hover { border-color: var(--series-1); }
+.lang + .gh { margin-left: 12px; }
 main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; padding-bottom: 24px; }
 
 .filters { padding: 16px; }

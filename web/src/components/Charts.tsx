@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { formatUsd, type Bin, type GroupStat } from '../data'
+import { type Bin, type GroupStat } from '../data'
+import { useI18n } from '../i18n'
 
 // Hand-made SVG/HTML charts: three simple forms do not justify a chart library.
 // Every chart has one series (blue), a hover tooltip and readable text labels.
@@ -16,6 +17,7 @@ interface BarListProps {
 
 /** Horizontal bars with the label left and the value right: names stay readable. */
 export function BarList({ title, rows, value, limit = 12, active, onPick, note }: BarListProps) {
+  const { t, num, usd } = useI18n()
   const shown = rows.filter((row) => (value === 'median' ? row.median !== null : true)).slice(0, limit)
   const max = Math.max(1, ...shown.map((row) => (value === 'count' ? row.count : row.median ?? 0)))
   return (
@@ -25,13 +27,13 @@ export function BarList({ title, rows, value, limit = 12, active, onPick, note }
         {note && <p className="muted small">{note}</p>}
       </header>
       {shown.length === 0 ? (
-        <p className="muted empty">Немає даних для цих фільтрів</p>
+        <p className="muted empty">{t.noData}</p>
       ) : (
         <ol className="bars">
           {shown.map((row) => {
             const amount = value === 'count' ? row.count : row.median ?? 0
-            const text = value === 'count' ? row.count.toLocaleString('uk-UA') : formatUsd(row.median)
-            const tip = `${row.label}: ${row.count.toLocaleString('uk-UA')} оголош., медіана ${formatUsd(row.median)}`
+            const text = value === 'count' ? num(row.count) : usd(row.median)
+            const tip = t.barTip(row.label, num(row.count), usd(row.median))
             const content = (
               <>
                 <span className="bar-label">{row.label}</span>
@@ -75,6 +77,7 @@ function ticks(max: number, count = 4): number[] {
 
 /** Price histogram: vertical bars with a 2px gap, hover shows the range and count. */
 export function Histogram({ bins, title }: { bins: Bin[]; title: string }) {
+  const { t, num, usd } = useI18n()
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(1, ...bins.map((bin) => bin.count))
   const innerW = W - PAD.left - PAD.right
@@ -88,18 +91,18 @@ export function Histogram({ bins, title }: { bins: Bin[]; title: string }) {
         <h3>{title}</h3>
         <p className="muted small">
           {current
-            ? `${hover === bins.length - 1 ? `від ${formatUsd(current.from)}` : `${formatUsd(current.from)} - ${formatUsd(current.to)}`}: ${current.count.toLocaleString('uk-UA')} авто`
-            : 'Наведіть на стовпчик, щоб побачити діапазон'}
+            ? `${hover === bins.length - 1 ? `${t.fromPrice} ${usd(current.from)}` : `${usd(current.from)} - ${usd(current.to)}`}: ${num(current.count)} ${t.cars}`
+            : t.histogramHint}
         </p>
       </header>
       {bins.length === 0 ? (
-        <p className="muted empty">Немає цін для цих фільтрів</p>
+        <p className="muted empty">{t.noPrices}</p>
       ) : (
         <svg viewBox={`0 0 ${W} ${H}`} className="plot" role="img" aria-label={title} onMouseLeave={() => setHover(null)}>
           {ticks(max).map((tick) => (
             <g key={tick}>
               <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} className="grid" />
-              <text x={PAD.left - 6} y={y(tick) + 4} className="axis" textAnchor="end">{tick.toLocaleString('uk-UA')}</text>
+              <text x={PAD.left - 6} y={y(tick) + 4} className="axis" textAnchor="end">{num(tick)}</text>
             </g>
           ))}
           {bins.map((bin, index) => {
@@ -141,6 +144,7 @@ function roundedTop(x: number, y: number, w: number, h: number, r: number): stri
 
 /** Daily line with a crosshair: how many new ads matching the filters appeared each day. */
 export function DailyLine({ points, title }: { points: { day: string; count: number }[]; title: string }) {
+  const { t, num, day } = useI18n()
   const [hover, setHover] = useState<number | null>(null)
   const max = Math.max(1, ...points.map((point) => point.count))
   const innerW = W - PAD.left - PAD.right
@@ -155,17 +159,17 @@ export function DailyLine({ points, title }: { points: { day: string; count: num
       <header className="chart-head">
         <h3>{title}</h3>
         <p className="muted small">
-          {current ? `${formatDay(current.day)}: ${current.count.toLocaleString('uk-UA')} нових` : 'За датою, коли CarScope вперше побачив оголошення'}
+          {current ? `${day(current.day)}: ${num(current.count)} ${t.newCount}` : t.dailyHint}
         </p>
       </header>
       {points.length === 0 ? (
-        <p className="muted empty">Немає даних</p>
+        <p className="muted empty">{t.noData}</p>
       ) : (
         <svg viewBox={`0 0 ${W} ${H}`} className="plot" role="img" aria-label={title} onMouseLeave={() => setHover(null)}>
           {ticks(max).map((tick) => (
             <g key={tick}>
               <line x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} className="grid" />
-              <text x={PAD.left - 6} y={y(tick) + 4} className="axis" textAnchor="end">{tick.toLocaleString('uk-UA')}</text>
+              <text x={PAD.left - 6} y={y(tick) + 4} className="axis" textAnchor="end">{num(tick)}</text>
             </g>
           ))}
           <path d={path} className="line" />
@@ -189,7 +193,7 @@ export function DailyLine({ points, title }: { points: { day: string; count: num
           ))}
           {points.map((point, index) =>
             index % Math.ceil(points.length / 6) === 0 ? (
-              <text key={point.day} x={x(index)} y={H - 12} className="axis" textAnchor="middle">{formatDay(point.day)}</text>
+              <text key={point.day} x={x(index)} y={H - 12} className="axis" textAnchor="middle">{day(point.day)}</text>
             ) : null,
           )}
           <line x1={PAD.left} x2={W - PAD.right} y1={PAD.top + innerH} y2={PAD.top + innerH} className="baseline" />
@@ -199,11 +203,9 @@ export function DailyLine({ points, title }: { points: { day: string; count: num
   )
 }
 
-export const formatDay = (day: string): string =>
-  new Date(`${day}T00:00:00`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' })
-
 /** Tiny inline price history for a listing card. */
 export function Sparkline({ values }: { values: (number | null)[] }) {
+  const { t, usd } = useI18n()
   const known = values.filter((value): value is number => !!value)
   if (known.length < 2) return null
   const min = Math.min(...known)
@@ -211,7 +213,7 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
   const span = max - min || 1
   const points = known.map((value, index) => `${(index / (known.length - 1)) * 60},${18 - ((value - min) / span) * 16}`)
   return (
-    <svg viewBox="0 0 60 20" className="spark" aria-label={`Історія ціни: ${known.map(formatUsd).join(' → ')}`} role="img">
+    <svg viewBox="0 0 60 20" className="spark" aria-label={`${t.priceHistory}: ${known.map(usd).join(' → ')}`} role="img">
       <polyline points={points.join(' ')} />
     </svg>
   )
