@@ -1,22 +1,24 @@
 import { describe, expect, it } from 'vitest'
 import {
-  EMPTY_FILTERS, applyFilters, filtersFromQuery, filtersToQuery, groupBy, percentile, priceBins, sortCars,
-  type Car,
+  EMPTY_FILTERS, applyFilters, decodeCars, filtersFromQuery, filtersToQuery, groupBy, percentile, priceBins,
+  sortCars, type Car,
 } from './data'
 
-const car = (id: string, overrides: Partial<Car> = {}): Car => ({
-  id, src: 'autoria', url: `https://example.test/${id}`, make: 'BMW', model: 'X5', ms: 'x5', y: 2018,
+const NAMES = 'abcde'
+const car = (name: string, overrides: Partial<Car> = {}): Car => ({
+  i: NAMES.indexOf(name), src: 'autoria', make: 'BMW', model: 'X5', ms: 'x5', y: 2018,
   usd: 30000, km: 120000, fuel: 'diesel', eng: 3, gb: 'automatic', body: 'suv', city: 'Київ',
-  reg: 'Київська', dtp: null, img: null, seen: '2026-12-10', drop: null, hist: null, dup: null,
+  reg: 'Київська', dtp: false, seen: '2026-12-10', drop: null, dup: false,
   ...overrides,
 })
+const name = (c: Car) => NAMES[c.i]
 
 const cars = [
   car('a'),
   car('b', { make: 'Audi', ms: 'a6', model: 'A6', usd: 18000, y: 2014, reg: 'Львівська', city: 'Львів', src: 'olx' }),
   car('c', { usd: 7000, y: 2008, km: null, gb: 'manual', dtp: true, seen: '2026-12-12' }),
   car('d', { usd: null, drop: null }),
-  car('e', { usd: 26000, drop: 2000, hist: [28000, 26000], seen: '2026-12-11' }),
+  car('e', { usd: 26000, drop: 2000, seen: '2026-12-11' }),
 ]
 
 describe('applyFilters', () => {
@@ -25,7 +27,7 @@ describe('applyFilters', () => {
   })
 
   it('combines filters', () => {
-    const ids = (f: Partial<typeof EMPTY_FILTERS>) => applyFilters(cars, { ...EMPTY_FILTERS, ...f }).map((c) => c.id)
+    const ids = (f: Partial<typeof EMPTY_FILTERS>) => applyFilters(cars, { ...EMPTY_FILTERS, ...f }).map(name)
     expect(ids({ make: 'Audi' })).toEqual(['b'])
     expect(ids({ region: 'Львівська', city: 'Львів' })).toEqual(['b'])
     expect(ids({ source: 'olx' })).toEqual(['b'])
@@ -41,10 +43,10 @@ describe('applyFilters', () => {
 
 describe('sorting and stats', () => {
   it('sorts with unknown prices last', () => {
-    expect(sortCars(cars, 'price').map((c) => c.id)).toEqual(['c', 'b', 'e', 'a', 'd'])
-    expect(sortCars(cars, '-price')[0].id).toBe('a')
-    expect(sortCars(cars, 'new')[0].id).toBe('c')
-    expect(sortCars(cars, 'drop')[0].id).toBe('e')
+    expect(sortCars(cars, 'price').map(name)).toEqual(['c', 'b', 'e', 'a', 'd'])
+    expect(name(sortCars(cars, '-price')[0])).toBe('a')
+    expect(name(sortCars(cars, 'new')[0])).toBe('c')
+    expect(name(sortCars(cars, 'drop')[0])).toBe('e')
   })
 
   it('computes percentiles and groups', () => {
@@ -61,6 +63,30 @@ describe('sorting and stats', () => {
     expect(bins.reduce((sum, bin) => sum + bin.count, 0)).toBe(4)
     expect(new Set(bins.map((bin) => bin.to - bin.from)).size).toBe(1)
     expect(priceBins([])).toEqual([])
+  })
+})
+
+describe('decodeCars', () => {
+  it('rebuilds cars from columns and lookup lists', () => {
+    const [first, second] = decodeCars({
+      count: 2, epoch: '2026-12-01', detail_chunk: 1000, sources: ['autoria', 'olx'],
+      makes: ['BMW', 'ВАЗ'], models: ['X5', '2107'], model_slugs: ['x5', '2107'], cities: ['Львів'],
+      regions: ['Львівська'], fuels: ['petrol', 'diesel'], gearboxes: ['manual', 'automatic'], bodies: ['sedan'],
+      url_prefixes: {},
+      columns: {
+        src: [0, 1], make: [0, 1], model: [0, 1], y: [2018, -1], usd: [30000, 1500], km: [-1, 90000],
+        fuel: [1, -1], eng: [30, -1], gb: [1, 0], body: [-1, 0], city: [0, -1], reg: [0, -1],
+        flags: [3, 0], seen: [13, 0], drop: [-1, 200],
+      },
+    })
+    expect(first).toEqual({
+      i: 0, src: 'autoria', make: 'BMW', model: 'X5', ms: 'x5', y: 2018, usd: 30000, km: null, fuel: 'diesel',
+      eng: 3, gb: 'automatic', body: null, city: 'Львів', reg: 'Львівська', dtp: true, dup: true,
+      seen: '2026-12-14', drop: null,
+    })
+    expect([second.src, second.make, second.y, second.dtp, second.seen, second.drop]).toEqual(
+      ['olx', 'ВАЗ', null, false, '2026-12-01', 200],
+    )
   })
 })
 

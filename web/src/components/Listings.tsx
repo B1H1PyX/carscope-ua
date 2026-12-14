@@ -1,75 +1,78 @@
-import { useState } from 'react'
-import { LABELS, formatKm, formatUsd, sortCars, type Car, type SortKey } from '../data'
+import { useEffect, useMemo, useState } from 'react'
+import { loadDetail, sortCars, type Car, type CarDetail, type DetailSource, type SortKey } from '../data'
+import { useI18n } from '../i18n'
 import { Sparkline } from './Charts'
 
 const PAGE = 24
 
-const SORTS: [SortKey, string][] = [
-  ['new', 'Спершу нові'],
-  ['price', 'Дешевші'],
-  ['-price', 'Дорожчі'],
-  ['-year', 'Новіші за роком'],
-  ['km', 'Менший пробіг'],
-  ['drop', 'Найбільше зниження ціни'],
-]
+const SORT_KEYS: SortKey[] = ['new', 'price', '-price', '-year', 'km', 'drop']
 
-export function Listings({ cars }: { cars: Car[] }) {
+export function Listings({ cars, details }: { cars: Car[]; details: DetailSource }) {
+  const { t, num } = useI18n()
   const [sort, setSort] = useState<SortKey>('new')
   const [shown, setShown] = useState(PAGE)
-  const sorted = sortCars(cars, sort)
+  const sorted = useMemo(() => sortCars(cars, sort), [cars, sort])
   return (
-    <section className="listings" aria-label="Оголошення">
+    <section className="listings" aria-label={t.listingsTitle}>
       <header className="listings-head">
-        <h2>Оголошення <span className="muted">{cars.length.toLocaleString('uk-UA')}</span></h2>
+        <h2>{t.listingsTitle} <span className="muted">{num(cars.length)}</span></h2>
         <label className="inline">
-          <span>Сортування</span>
+          <span>{t.sort}</span>
           <select value={sort} onChange={(event) => { setSort(event.target.value as SortKey); setShown(PAGE) }}>
-            {SORTS.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+            {SORT_KEYS.map((key) => <option key={key} value={key}>{t.sorts[key]}</option>)}
           </select>
         </label>
       </header>
       {cars.length === 0 ? (
-        <p className="card empty">Під ці фільтри нічого не знайшлося. Спробуйте розширити діапазон ціни або року.</p>
+        <p className="card empty">{t.nothingFound}</p>
       ) : (
         <ul className="grid">
-          {sorted.slice(0, shown).map((car) => <CarCard key={car.id} car={car} />)}
+          {sorted.slice(0, shown).map((car) => <CarCard key={car.i} car={car} details={details} />)}
         </ul>
       )}
       {shown < sorted.length && (
         <button type="button" className="more" onClick={() => setShown((value) => value + PAGE)}>
-          Показати ще {Math.min(PAGE, sorted.length - shown)} з {(sorted.length - shown).toLocaleString('uk-UA')}
+          {t.showMore(Math.min(PAGE, sorted.length - shown), num(sorted.length - shown))}
         </button>
       )}
     </section>
   )
 }
 
-function CarCard({ car }: { car: Car }) {
+function CarCard({ car, details }: { car: Car; details: DetailSource }) {
+  const [detail, setDetail] = useState<CarDetail | null>(null)
+  useEffect(() => {
+    let alive = true
+    loadDetail(details, car).then((value) => alive && setDetail(value)).catch(() => {})
+    return () => { alive = false }
+  }, [details, car])
+  const { t, usd, km, label, region, place } = useI18n()
   const facts = [
-    formatKm(car.km),
-    car.fuel ? LABELS.fuel[car.fuel] + (car.eng ? `, ${car.eng} л` : '') : null,
-    car.gb ? LABELS.gearbox[car.gb] : null,
-    car.body ? LABELS.body[car.body] : null,
+    km(car.km),
+    car.fuel ? label('fuel', car.fuel) + (car.eng ? `, ${car.eng} ${t.litres}` : '') : null,
+    car.gb ? label('gearbox', car.gb) : null,
+    car.body ? label('body', car.body) : null,
   ].filter(Boolean)
   return (
     <li className="car card">
-      <a href={car.url} target="_blank" rel="noopener noreferrer nofollow" className="car-link">
+      <a href={detail?.url} target="_blank" rel="noopener noreferrer nofollow" className="car-link">
         <div className="car-photo">
-          {car.img ? <img src={car.img} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="muted">без фото</span>}
-          <span className={`badge src-${car.src}`}>{LABELS.source[car.src]}</span>
+          {detail?.img ? <img src={detail.img} alt="" loading="lazy" referrerPolicy="no-referrer" />
+            : detail && <span className="muted">{t.noPhoto}</span>}
+          <span className={`badge src-${car.src}`}>{label('source', car.src)}</span>
         </div>
         <div className="car-body">
-          <h3>{car.make} {car.model} {car.y && <span className="muted">{car.y}</span>}</h3>
+          <h3>{place(car.make)} {place(car.model)} {car.y && <span className="muted">{car.y}</span>}</h3>
           <p className="price">
-            {formatUsd(car.usd)}
-            {car.drop && <span className="drop" title="Знижено з моменту, коли ми вперше побачили оголошення">-{formatUsd(car.drop)}</span>}
-            {car.hist && <Sparkline values={car.hist} />}
+            {usd(car.usd)}
+            {car.drop && <span className="drop" title={t.dropTitle}>-{usd(car.drop)}</span>}
+            {detail?.hist && <Sparkline values={detail.hist} />}
           </p>
           <p className="facts">{facts.join(' · ')}</p>
-          <p className="place muted">{[car.city, car.reg && `${car.reg} обл.`].filter(Boolean).join(', ') || 'місто не вказано'}</p>
+          <p className="place muted">{[car.city && place(car.city), car.reg && `${region(car.reg)} ${t.oblast}`].filter(Boolean).join(', ') || t.cityUnknown}</p>
           <p className="tags">
-            {car.dtp && <span className="tag warn">після ДТП</span>}
-            {car.dup && <span className="tag" title="Схоже, це те саме авто на обох сайтах">є на обох сайтах</span>}
+            {car.dtp && <span className="tag warn">{t.accident}</span>}
+            {car.dup && <span className="tag" title={t.onBothSitesTitle}>{t.onBothSites}</span>}
           </p>
         </div>
       </a>

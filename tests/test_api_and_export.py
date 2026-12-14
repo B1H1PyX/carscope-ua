@@ -81,14 +81,29 @@ def test_export_writes_dashboard_files(seeded: sessionmaker[Session], tmp_path: 
     with seeded.begin() as session:
         result = export(ListingRepository(session), tmp_path)
     assert result == {"listings": 4, "cross_posted": 2}
-    rows = {row["id"]: row for row in json.loads((tmp_path / "listings.json").read_text("utf-8"))}
+    cars = json.loads((tmp_path / "cars.json").read_text("utf-8"))
+    details = json.loads((tmp_path / "details" / "0.json").read_text("utf-8"))
+    assert cars["count"] == len(details) == 4
+    columns = cars["columns"]
+    rows = {
+        f"{cars['sources'][columns['src'][i]]}:{details[i][0].split('_')[-1].split('.')[0]}": {
+            name: column[i] for name, column in columns.items()
+        }
+        | {"hist": details[i][2], "url": details[i][0]}
+        for i in range(cars["count"])
+    }
     assert rows["autoria:1"]["drop"] == 2_000
     assert rows["autoria:1"]["hist"] == [30_000, 28_000]
-    assert rows["olx:3"]["dup"] is True
+    assert rows["autoria:1"]["url"] == "bmw_x5_1.html"  # the shared prefix is stripped
+    assert rows["olx:3"]["flags"] & 2  # cross-posted
     assert rows["autoria:2"]["hist"] is None
+    assert cars["makes"][columns["make"][0]] == "BMW"
+    model = columns["model"][0]
+    assert (cars["models"][model], cars["model_slugs"][model]) == ("X5", "x5")
+    assert set(columns["y"]) <= {-1, *range(1990, 2030)}
     market = json.loads((tmp_path / "market.json").read_text("utf-8"))
     assert market["total"] == 4
     assert market["by_source"] == {"autoria": 3, "olx": 1}
     assert market["makes"][0]["key"] == "BMW"
     assert market["runs"][0]["seen"] == 4
-    assert not list(tmp_path.glob("*.tmp"))
+    assert not list(tmp_path.glob("*.tmp")) and not (tmp_path / "details.tmp").exists()

@@ -1,12 +1,13 @@
-// Data layer: the dashboard reads two static JSON files written by `carscope export`
-// and does all filtering and aggregation in the browser.
+// Data layer: the dashboard reads static files written by `carscope export` and does
+// all filtering and aggregation in the browser. `cars.json` is column-oriented (see the
+// exporter); it is turned into one small object per car once, on load.
 
 export type Source = 'autoria' | 'olx'
 
 export interface Car {
-  id: string
+  /** Position in the export; also picks the detail file that holds link and photo. */
+  i: number
   src: Source
-  url: string
   make: string
   model: string
   ms: string
@@ -19,12 +20,81 @@ export interface Car {
   body: string | null
   city: string | null
   reg: string | null
-  dtp: boolean | null
-  img: string | null
+  dtp: boolean
   seen: string
   drop: number | null
+  dup: boolean
+}
+
+/** Link, photo and price history: fetched per detail file, only for cards on screen. */
+export interface CarDetail {
+  url: string
+  img: string | null
   hist: (number | null)[] | null
-  dup: boolean | null
+}
+
+interface CarsFile {
+  count: number
+  epoch: string
+  detail_chunk: number
+  sources: Source[]
+  makes: string[]
+  models: string[]
+  model_slugs: string[]
+  cities: string[]
+  regions: string[]
+  fuels: string[]
+  gearboxes: string[]
+  bodies: string[]
+  url_prefixes: Partial<Record<Source, string>>
+  columns: Record<
+    'src' | 'make' | 'model' | 'y' | 'usd' | 'km' | 'fuel' | 'eng' | 'gb' | 'body' | 'city' | 'reg' | 'flags' | 'seen' | 'drop',
+    number[]
+  >
+}
+
+const DAY_MS = 86_400_000
+
+export function decodeCars(file: CarsFile): Car[] {
+  const c = file.columns
+  const num = (value: number) => (value < 0 ? null : value)
+  const pick = (list: string[], index: number) => (index < 0 ? null : list[index] ?? null)
+  const epoch = Date.parse(`${file.epoch}T00:00:00Z`)
+  // Few distinct days: format each once instead of once per car.
+  const days = new Map<number, string>()
+  const day = (offset: number) => {
+    let text = days.get(offset)
+    if (text === undefined) {
+      text = new Date(epoch + offset * DAY_MS).toISOString().slice(0, 10)
+      days.set(offset, text)
+    }
+    return text
+  }
+  const cars: Car[] = []
+  for (let i = 0; i < file.count; i += 1) {
+    const model = c.model[i]
+    cars.push({
+      i,
+      src: file.sources[c.src[i]],
+      make: file.makes[c.make[i]],
+      model: file.models[model],
+      ms: file.model_slugs[model],
+      y: num(c.y[i]),
+      usd: num(c.usd[i]),
+      km: num(c.km[i]),
+      fuel: pick(file.fuels, c.fuel[i]),
+      eng: c.eng[i] < 0 ? null : c.eng[i] / 10,
+      gb: pick(file.gearboxes, c.gb[i]),
+      body: pick(file.bodies, c.body[i]),
+      city: pick(file.cities, c.city[i]),
+      reg: pick(file.regions, c.reg[i]),
+      dtp: (c.flags[i] & 1) === 1,
+      dup: (c.flags[i] & 2) === 2,
+      seen: day(c.seen[i]),
+      drop: num(c.drop[i]),
+    })
+  }
+  return cars
 }
 
 export interface Run {
@@ -74,20 +144,6 @@ export const EMPTY_FILTERS: Filters = {
 
 export type SortKey = 'new' | 'price' | '-price' | '-year' | 'km' | 'drop'
 
-export const LABELS = {
-  source: { autoria: 'AUTO.RIA', olx: 'OLX' } as Record<string, string>,
-  fuel: {
-    petrol: 'Бензин', diesel: 'Дизель', gas_petrol: 'Газ / бензин', hybrid: 'Гібрид',
-    electric: 'Електро', other: 'Інше',
-  } as Record<string, string>,
-  gearbox: { manual: 'Механіка', automatic: 'Автомат' } as Record<string, string>,
-  body: {
-    sedan: 'Седан', hatchback: 'Хетчбек', wagon: 'Універсал', suv: 'Позашляховик / кросовер',
-    minivan: 'Мінівен', coupe: 'Купе', convertible: 'Кабріолет', pickup: 'Пікап', van: 'Фургон',
-    other: 'Інше',
-  } as Record<string, string>,
-}
-
 const toNumber = (value: string): number | null => {
   if (value.trim() === '') return null
   const parsed = Number(value.replace(/\s/g, ''))
@@ -125,7 +181,8 @@ export function applyFilters(cars: Car[], f: Filters): Car[] {
 }
 
 const SORTERS: Record<SortKey, (a: Car, b: Car) => number> = {
-  new: (a, b) => b.seen.localeCompare(a.seen) || b.id.localeCompare(a.id),
+  // The export is already newest first, so position breaks ties.
+  new: (a, b) => (a.seen === b.seen ? a.i - b.i : a.seen < b.seen ? 1 : -1),
   price: (a, b) => (a.usd ?? Infinity) - (b.usd ?? Infinity),
   '-price': (a, b) => (b.usd ?? -Infinity) - (a.usd ?? -Infinity),
   '-year': (a, b) => (b.y ?? 0) - (a.y ?? 0),
@@ -134,10 +191,25 @@ const SORTERS: Record<SortKey, (a: Car, b: Car) => number> = {
 }
 
 export function sortCars(cars: Car[], key: SortKey): Car[] {
+  // The export is newest first and filtering keeps order, so that view needs no sort:
+  // with a few hundred thousand cars this saves a noticeable pause on every change.
+  if (key === 'new' && isSorted(cars, SORTERS.new)) return cars
   return [...cars].sort(SORTERS[key])
 }
 
-export function percentile(sorted: number[], share: number): number | null {
+function isSorted(cars: Car[], compare: (a: Car, b: Car) => number): boolean {
+  for (let i = 1; i < cars.length; i += 1) if (compare(cars[i - 1], cars[i]) > 0) return false
+  return true
+}
+
+/** Numbers ascending, nulls and zeros dropped; typed arrays sort numbers far faster. */
+export function sortedNumbers(values: Iterable<number | null>, keepZero = false): Float64Array {
+  const list: number[] = []
+  for (const value of values) if (value !== null && (keepZero || value !== 0)) list.push(value)
+  return Float64Array.from(list).sort()
+}
+
+export function percentile(sorted: ArrayLike<number>, share: number): number | null {
   if (sorted.length === 0) return null
   const position = (sorted.length - 1) * share
   const lower = Math.floor(position)
@@ -151,6 +223,9 @@ export interface GroupStat {
   count: number
   median: number | null
 }
+
+// One collator for all sorts: localeCompare with a locale builds a new one per call.
+const COLLATOR = new Intl.Collator('uk')
 
 /** Count and median USD price per group, biggest groups first. */
 export function groupBy(
@@ -175,9 +250,9 @@ export function groupBy(
       key: group,
       label: label(group),
       count,
-      median: percentile((prices.get(group) ?? []).sort((a, b) => a - b), 0.5),
+      median: percentile(Float64Array.from(prices.get(group) ?? []).sort(), 0.5),
     }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'uk'))
+    .sort((a, b) => b.count - a.count || COLLATOR.compare(a.label, b.label))
 }
 
 export interface Bin {
@@ -188,7 +263,7 @@ export interface Bin {
 
 /** Price histogram on "nice" steps, cut at the 98th percentile so supercars do not flatten it. */
 export function priceBins(cars: Car[], target = 14): Bin[] {
-  const prices = cars.map((car) => car.usd).filter((p): p is number => !!p).sort((a, b) => a - b)
+  const prices = sortedNumbers(cars.map((car) => car.usd))
   if (prices.length === 0) return []
   const top = Math.max(percentile(prices, 0.98) ?? prices[prices.length - 1], 1)
   const step = niceStep(top / target)
@@ -209,22 +284,40 @@ function niceStep(raw: number): number {
   return 10 * magnitude
 }
 
-export const formatUsd = (value: number | null | undefined): string =>
-  value === null || value === undefined ? '-' : `$${Math.round(value).toLocaleString('uk-UA')}`
+export interface DetailSource {
+  base: string
+  chunk: number
+  prefixes: Partial<Record<Source, string>>
+}
 
-export const formatKm = (value: number | null): string =>
-  value === null
-    ? 'пробіг не вказано'
-    : value === 0
-      ? 'новий'
-      : `${Math.round(value / 1000).toLocaleString('uk-UA')} тис. км`
-
-export async function loadData(base: string): Promise<{ cars: Car[]; market: Market }> {
-  const [cars, market] = await Promise.all([
-    fetch(`${base}data/listings.json`).then(checked<Car[]>),
+export async function loadData(base: string): Promise<{ cars: Car[]; market: Market; details: DetailSource }> {
+  const [file, market] = await Promise.all([
+    fetch(`${base}data/cars.json`).then(checked<CarsFile>),
     fetch(`${base}data/market.json`).then(checked<Market>),
   ])
-  return { cars, market }
+  return {
+    cars: decodeCars(file),
+    market,
+    details: { base: `${base}data/details/`, chunk: file.detail_chunk, prefixes: file.url_prefixes },
+  }
+}
+
+const detailFiles = new Map<string, Promise<[string, string | null, (number | null)[] | null][]>>()
+
+/** Details of one car; each detail file is downloaded once and shared by all its cards. */
+export async function loadDetail(source: DetailSource, car: Car): Promise<CarDetail | null> {
+  const url = `${source.base}${Math.floor(car.i / source.chunk)}.json`
+  let file = detailFiles.get(url)
+  if (!file) {
+    file = fetch(url).then(checked<[string, string | null, (number | null)[] | null][]>)
+    // A failed download should be retried on the next render, not cached.
+    file.catch(() => detailFiles.delete(url))
+    detailFiles.set(url, file)
+  }
+  const row = (await file)[car.i % source.chunk]
+  if (!row) return null
+  const [path, img, hist] = row
+  return { url: /^https?:/.test(path) ? path : `${source.prefixes[car.src] ?? ''}${path}`, img, hist }
 }
 
 async function checked<T>(response: Response): Promise<T> {
