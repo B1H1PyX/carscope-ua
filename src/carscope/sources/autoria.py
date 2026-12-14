@@ -9,17 +9,23 @@ from urllib.parse import urlencode
 
 from carscope.domain import normalize as norm
 from carscope.domain.listing import Listing, Source
-from carscope.sources.base import ParseError
+from carscope.sources.base import Page, ParseError, Walk
 from carscope.sources.embedded_json import object_after
 
 BASE_URL = "https://auto.ria.com/uk/search/"
 PAGE_SIZE = 100
+# A run that resumes mid-catalogue first re-reads this many newest pages, so new ads
+# reach the dashboard the same day even while the full sweep takes more than one run.
+FRESH_PAGES = 40
 _LINK_RE = re.compile(r"/auto_(?P<make>[^_/]+)_(?P<model>[^/]+)_(?P<id>\d+)\.html")
 _YEAR_RE = re.compile(r"\s(?P<year>(19|20)\d{2})\s*$")
 
 
 class AutoRiaSource:
     source = Source.AUTORIA
+
+    def __init__(self) -> None:
+        self.position = 0
 
     def page_url(self, page: int) -> str:
         # Newest first: a daily run then picks up the day's new ads instead of the
@@ -33,7 +39,32 @@ class AutoRiaSource:
         }
         return f"{BASE_URL}?{urlencode(query)}"
 
+    def walk(self, resume: int = 0) -> Walk:
+        """Every result page, newest first, until the site returns an empty page.
+
+        The catalogue is a few thousand pages, more than one run can read politely.
+        ``resume`` continues an unfinished sweep after a short pass over the newest pages.
+        """
+        start = resume if resume > FRESH_PAGES else 0
+        self.position = start  # kept if the run stops during the fresh pass
+        if start:
+            for page in range(FRESH_PAGES):
+                result = yield self.page_url(page)
+                if result is not None and not result.listings:
+                    break
+        page = start
+        while True:
+            self.position = page
+            result = yield self.page_url(page)
+            if result is not None and not result.listings:
+                self.position = 0  # the sweep is complete: the next run starts over
+                return
+            page += 1
+
     def parse(self, html: str, rates_to_uah: Mapping[str, float]) -> list[Listing]:
+        return self.parse_page(html, rates_to_uah).listings
+
+    def parse_page(self, html: str, rates_to_uah: Mapping[str, float]) -> Page:
         state = object_after(html, "window.__PINIA__ = ")
         if not isinstance(state, dict) or "page" not in state:
             raise ParseError("AUTO.RIA state has no 'page' section")
@@ -42,7 +73,7 @@ class AutoRiaSource:
             listing = _to_listing(card)
             if listing is not None:
                 listings.setdefault(listing.external_id, listing)
-        return list(listings.values())
+        return Page(list(listings.values()))
 
 
 def _cards(node: Any) -> Iterator[dict[str, Any]]:

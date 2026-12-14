@@ -98,9 +98,15 @@ def olx_ad(
     }
 
 
-def olx_page(ads: list[dict[str, Any]]) -> str:
+def olx_page(ads: list[dict[str, Any]], total: int | None = None) -> str:
     state = {
-        "listing": {"listing": {"ads": ads, "totalPages": 1}},
+        "listing": {
+            "listing": {
+                "ads": ads,
+                "totalPages": 1,
+                "totalElements": len(ads) if total is None else total,
+            }
+        },
         "categories": {"list": {"973": {"name": "BMW"}, "1023": {"name": "Hyundai"}}},
     }
     encoded = json.dumps(json.dumps(state, ensure_ascii=False), ensure_ascii=False)

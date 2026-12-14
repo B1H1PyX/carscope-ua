@@ -8,6 +8,7 @@ import json
 import logging
 import os
 from dataclasses import asdict
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -18,7 +19,7 @@ from carscope.services.rates import fetch_rates
 from carscope.sources.autoria import AutoRiaSource
 from carscope.sources.base import MarketplaceSource
 from carscope.sources.http import PoliteClient
-from carscope.sources.olx import MAX_PAGE, OlxSource
+from carscope.sources.olx import OlxSource
 from carscope.storage.db import make_engine, make_session_factory
 from carscope.storage.repository import ListingRepository
 
@@ -28,19 +29,25 @@ SOURCES: dict[str, type[AutoRiaSource] | type[OlxSource]] = {
 }
 
 
-async def _scrape(names: list[str], pages: int, delay: float) -> list[dict[str, object]]:
+async def _scrape(
+    names: list[str], pages: int | None, delay: float, minutes: float | None
+) -> list[dict[str, object]]:
     sessions = make_session_factory(make_engine())
     async with httpx.AsyncClient() as plain:
         rates = await fetch_rates(plain)
-    reports = []
+    deadline = datetime.now(UTC) + timedelta(minutes=minutes) if minutes else None
     async with PoliteClient(min_delay=delay) as client:
         collector = Collector(client, sessions)
-        for name in names:
-            source: MarketplaceSource = SOURCES[name]()
-            limit = min(pages, MAX_PAGE) if name == "olx" else pages
-            report = await collector.run(source, limit, rates)
-            reports.append(asdict(report))
-    return reports
+        sources: list[MarketplaceSource] = [SOURCES[name]() for name in names]
+        # Each site has its own host and its own request spacing, so crawling them side
+        # by side halves the run time without putting more load on either site.
+        reports = await asyncio.gather(
+            *(
+                collector.run(source, rates, max_pages=pages, deadline=deadline)
+                for source in sources
+            )
+        )
+    return [asdict(report) for report in reports]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -49,7 +56,12 @@ def main(argv: list[str] | None = None) -> int:
 
     scrape = sub.add_parser("scrape", help="collect listings from the marketplaces")
     scrape.add_argument("--source", choices=[*SOURCES, "all"], default="all")
-    scrape.add_argument("--pages", type=int, default=10, help="search pages per source")
+    scrape.add_argument(
+        "--pages", type=int, default=None, help="max pages per source (default: every page)"
+    )
+    scrape.add_argument(
+        "--minutes", type=float, default=None, help="stop after this many minutes, keep the data"
+    )
     scrape.add_argument("--delay", type=float, default=3.0, help="seconds between requests")
 
     exp = sub.add_parser("export", help="write dashboard JSON files")
@@ -66,10 +78,12 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.command == "scrape":
-        if args.pages < 1 or args.delay < 1.0:
+        if (args.pages is not None and args.pages < 1) or args.delay < 1.0:
             parser.error("--pages must be >= 1 and --delay >= 1 second")
+        if args.minutes is not None and args.minutes <= 0:
+            parser.error("--minutes must be positive")
         names = list(SOURCES) if args.source == "all" else [args.source]
-        reports = asyncio.run(_scrape(names, args.pages, args.delay))
+        reports = asyncio.run(_scrape(names, args.pages, args.delay, args.minutes))
         print(json.dumps(reports, ensure_ascii=False, indent=2))
         return 0 if any(int(str(r["pages_ok"])) for r in reports) else 1
 

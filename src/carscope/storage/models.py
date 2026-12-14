@@ -92,3 +92,12 @@ class ScrapeRunRow(Base):
     created: Mapped[int] = mapped_column(Integer, default=0)
     price_changes: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(String(512))
+
+
+class CrawlCursorRow(Base):
+    """Where the next run of a source resumes when a full crawl takes more than one run."""
+
+    __tablename__ = "crawl_cursors"
+
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    next_page: Mapped[int] = mapped_column(Integer, default=0)

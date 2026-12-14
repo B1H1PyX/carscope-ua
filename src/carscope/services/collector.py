@@ -1,4 +1,4 @@
-"""One scrape run: fetch N search pages of a source, parse, store, log the run."""
+"""One scrape run: follow a source's crawl plan, parse and store each page, log the run."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Protocol
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from carscope.sources.base import MarketplaceSource, ParseError
+from carscope.sources.base import MarketplaceSource, Page, ParseError
 from carscope.sources.http import FetchError
 from carscope.storage.models import ScrapeRunRow
 from carscope.storage.repository import ListingRepository
@@ -48,35 +48,63 @@ class Collector:
         self._clock = clock
 
     async def run(
-        self, source: MarketplaceSource, pages: int, rates: Mapping[str, float]
+        self,
+        source: MarketplaceSource,
+        rates: Mapping[str, float],
+        *,
+        max_pages: int | None = None,
+        deadline: datetime | None = None,
     ) -> RunReport:
+        """Fetch pages until the plan ends, ``max_pages`` is reached or time runs out.
+
+        ``deadline`` lets a scheduled job stop in time to save and publish what it has.
+        """
         started = self._clock()
         pages_ok = pages_failed = seen = created = price_changes = 0
-        consecutive_failures = 0
+        requested = consecutive_failures = 0
         error: str | None = None
-        for page in range(pages):
+        with self._sessions.begin() as session:
+            resume = ListingRepository(session).cursor(source.source.value)
+        if resume:
+            logger.info("%s: resuming the full crawl at page %d", source.source, resume)
+        plan = source.walk(resume)
+        url = next(plan, None)
+        while url is not None:
+            if max_pages is not None and requested >= max_pages:
+                break
+            if deadline is not None and self._clock() >= deadline:
+                logger.info("%s: time budget used up", source.source)
+                break
+            requested += 1
+            result: Page | None
             try:
-                html = await self._fetcher.get_text(source.page_url(page))
-                listings = source.parse(html, rates)
+                html = await self._fetcher.get_text(url)
+                result = source.parse_page(html, rates)
             except (FetchError, ParseError, ValueError) as exc:
+                result = None
                 pages_failed += 1
                 consecutive_failures += 1
-                error = f"page {page}: {exc}"[:500]
+                error = f"{url}: {exc}"[:500]
                 logger.warning("%s %s", source.source, error)
                 if consecutive_failures >= self.MAX_CONSECUTIVE_FAILURES:
                     break
-                continue
-            consecutive_failures = 0
-            if not listings:
-                # An empty page means we ran past the last page of results.
-                break
-            with self._sessions.begin() as session:
-                stats = ListingRepository(session).upsert(listings, self._clock())
-            pages_ok += 1
-            seen += stats.seen
-            created += stats.created
-            price_changes += stats.price_changes
-            logger.info("%s page %d: %d listings", source.source, page, stats.seen)
+            else:
+                consecutive_failures = 0
+                if result.listings:
+                    with self._sessions.begin() as session:
+                        stats = ListingRepository(session).upsert(result.listings, self._clock())
+                    pages_ok += 1
+                    seen += stats.seen
+                    created += stats.created
+                    price_changes += stats.price_changes
+                    if pages_ok % 50 == 1:
+                        logger.info(
+                            "%s: %d pages, %d listings so far", source.source, pages_ok, seen
+                        )
+            try:
+                url = plan.send(result)
+            except StopIteration:
+                url = None
 
         report = RunReport(
             source=source.source.value,
@@ -102,5 +130,6 @@ class Collector:
                     error=report.error,
                 )
             )
+            repo.save_cursor(report.source, source.position)
             repo.fill_missing_regions()
         return report

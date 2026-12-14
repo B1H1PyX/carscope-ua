@@ -37,7 +37,7 @@ async def test_run_stores_pages_until_empty(sessions: sessionmaker[Session]) -> 
     fetcher = FakeFetcher(
         {0: autoria_page([autoria_card(1), autoria_card(2)]), 1: autoria_page([autoria_card(3)])}
     )
-    report = await Collector(fetcher, sessions, clock).run(AutoRiaSource(), pages=5, rates=RATES)
+    report = await Collector(fetcher, sessions, clock).run(AutoRiaSource(), RATES, max_pages=5)
     assert (report.pages_ok, report.seen, report.created, report.error) == (2, 3, 3, None)
     assert len(fetcher.requested) == 3  # stopped at the first empty page
     with sessions() as session:
@@ -59,7 +59,33 @@ async def test_run_skips_bad_page_and_stops_after_repeated_failures(
         5: autoria_page([autoria_card(2)]),
     }
     fetcher = FakeFetcher(pages)
-    report = await Collector(fetcher, sessions, clock).run(AutoRiaSource(), pages=10, rates=RATES)
+    report = await Collector(fetcher, sessions, clock).run(AutoRiaSource(), RATES, max_pages=10)
     assert (report.pages_ok, report.pages_failed, report.seen) == (1, 4, 1)
     assert report.error is not None and "HTTP 403" in report.error
     assert len(fetcher.requested) == 5
+
+
+async def test_run_respects_page_limit_and_deadline(sessions: sessionmaker[Session]) -> None:
+    pages: dict[int, str | Exception] = {n: autoria_page([autoria_card(n + 1)]) for n in range(10)}
+    fetcher = FakeFetcher(pages)
+    report = await Collector(fetcher, sessions, clock).run(AutoRiaSource(), RATES, max_pages=4)
+    assert (report.pages_ok, len(fetcher.requested)) == (4, 4)
+
+    late = FakeFetcher(pages)
+    report = await Collector(late, sessions, clock).run(AutoRiaSource(), RATES, deadline=clock())
+    assert (report.pages_ok, late.requested) == (0, [])
+
+
+async def test_run_saves_and_resumes_the_crawl_position(sessions: sessionmaker[Session]) -> None:
+    pages: dict[int, str | Exception] = {n: autoria_page([autoria_card(n + 1)]) for n in range(200)}
+    collector = Collector(FakeFetcher(pages), sessions, clock)
+    await collector.run(AutoRiaSource(), RATES, max_pages=60)
+    with sessions() as session:
+        assert ListingRepository(session).cursor("autoria") == 60
+
+    resumed = FakeFetcher(pages)
+    await Collector(resumed, sessions, clock).run(AutoRiaSource(), RATES, max_pages=45)
+    requested = [int(url.split("page=")[1].split("&")[0]) for url in resumed.requested]
+    assert requested[0] == 0 and requested[-5:] == [60, 61, 62, 63, 64]
+    with sessions() as session:
+        assert ListingRepository(session).cursor("autoria") == 65

@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from carscope.domain.listing import Listing
-from carscope.storage.models import ListingRow, PricePointRow, ScrapeRunRow
+from carscope.storage.models import CrawlCursorRow, ListingRow, PricePointRow, ScrapeRunRow
 
 _COPIED_FIELDS = (
     "url", "title", "make", "model", "make_slug", "model_slug", "year", "price_usd",
@@ -120,6 +120,18 @@ class ListingRepository:
         self._session.add(run)
         self._session.flush()
         return run
+
+    def cursor(self, source: str) -> int:
+        row = self._session.get(CrawlCursorRow, source)
+        return row.next_page if row else 0
+
+    def save_cursor(self, source: str, next_page: int) -> None:
+        row = self._session.get(CrawlCursorRow, source)
+        if row is None:
+            self._session.add(CrawlCursorRow(source=source, next_page=next_page))
+        else:
+            row.next_page = next_page
+        self._session.flush()
 
     def recent_runs(self, limit: int = 20) -> list[ScrapeRunRow]:
         return list(

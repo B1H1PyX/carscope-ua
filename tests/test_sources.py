@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 
-from carscope.domain.listing import Body, Fuel, Gearbox, Source
-from carscope.sources.autoria import AutoRiaSource
-from carscope.sources.base import ParseError
-from carscope.sources.olx import OlxSource
+from carscope.domain.listing import Body, Fuel, Gearbox, Listing, Source
+from carscope.sources.autoria import FRESH_PAGES, AutoRiaSource
+from carscope.sources.base import Page, ParseError
+from carscope.sources.olx import SEED_BANDS, OlxSource
 from tests.conftest import RATES
 from tests.pages import autoria_card, autoria_page, olx_ad, olx_page
 
@@ -68,6 +70,46 @@ class TestAutoRia:
         url = AutoRiaSource().page_url(2)
         assert "page=2" in url and "dates.created.desc" in url
 
+    def test_walk_visits_every_page_until_an_empty_one(self) -> None:
+        plan = AutoRiaSource().walk()
+        assert "page=0" in next(plan)
+        assert "page=1" in plan.send(Page([autoria_listing()]))
+        assert "page=2" in plan.send(None)  # a failed page does not end the crawl
+        with pytest.raises(StopIteration):
+            plan.send(Page([]))
+
+    def test_walk_resumes_after_the_newest_pages(self) -> None:
+        source = AutoRiaSource()
+        plan = source.walk(resume=500)
+        urls = [next(plan)] + [plan.send(Page([autoria_listing()])) for _ in range(FRESH_PAGES)]
+        assert [_page(url) for url in urls] == [*range(FRESH_PAGES), 500]
+        assert source.position == 500
+        plan.send(Page([autoria_listing()]))
+        assert source.position == 501
+        with pytest.raises(StopIteration):
+            plan.send(Page([]))
+        assert source.position == 0  # finished: the next run starts from the top
+
+    def test_small_resume_starts_from_the_top(self) -> None:
+        assert _page(next(AutoRiaSource().walk(resume=10))) == 0
+
+
+def _price(url: str) -> tuple[str, str]:
+    query = parse_qs(urlsplit(url).query)
+    return query["search[filter_float_price:from]"][0], query["search[filter_float_price:to]"][0]
+
+
+def _page(url: str) -> int:
+    return int(parse_qs(urlsplit(url).query)["page"][0])
+
+
+def _car() -> Listing:
+    return OlxSource().parse(olx_page([olx_ad(1)]), RATES)[0]
+
+
+def autoria_listing() -> Listing:
+    return AutoRiaSource().parse(autoria_page([autoria_card(1)]), RATES)[0]
+
 
 class TestOlx:
     def test_parses_ad_and_drops_personal_data(self) -> None:
@@ -115,6 +157,35 @@ class TestOlx:
         assert source.page_url(1).endswith("page=2")
         with pytest.raises(ValueError, match="OLX pages"):
             source.page_url(25)
+
+    def test_parse_page_reads_the_result_count(self) -> None:
+        page = OlxSource().parse_page(olx_page([olx_ad(1)], total=640), RATES)
+        assert (len(page.listings), page.total) == (1, 640)
+
+    def test_walk_splits_capped_price_bands(self) -> None:
+        plan = OlxSource().walk()
+        first = next(plan)
+        assert _price(first) == ("0", "39999") and "page" not in first
+        # 1000 or more ads: OLX would cut the list, so the band is halved.
+        lower = plan.send(Page([], total=1000))
+        assert _price(lower) == ("0", "19999")
+        # 120 ads fit in 3 pages of 40.
+        assert "page=2" in plan.send(Page([], total=120))
+        assert "page=3" in plan.send(Page([_car()]))
+        upper = plan.send(Page([_car()]))
+        assert _price(upper) == ("20000", "39999")
+        # A failed probe skips its band instead of stopping the crawl.
+        assert _price(plan.send(None)) == ("40000", "99999")
+
+    def test_walk_covers_every_seed_band_once(self) -> None:
+        plan = OlxSource().walk()
+        urls = [next(plan)]
+        while True:
+            try:
+                urls.append(plan.send(Page([], total=10)))
+            except StopIteration:
+                break
+        assert len(urls) == len(SEED_BANDS) - 1
 
     def test_broken_state_raises(self) -> None:
         with pytest.raises(ParseError):

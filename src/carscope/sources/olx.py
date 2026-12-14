@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import itertools
+import math
 from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
@@ -9,30 +11,68 @@ from urllib.parse import urlencode
 
 from carscope.domain import normalize as norm
 from carscope.domain.listing import Listing, Source
-from carscope.sources.base import ParseError
+from carscope.sources.base import Page, ParseError, Walk
 from carscope.sources.embedded_json import string_encoded_object
 
 BASE_URL = "https://www.olx.ua/uk/transport/legkovye-avtomobili/"
-# OLX serves at most 25 pages per query; deeper pages repeat the last one.
+# OLX serves at most 25 pages (1000 ads) per query; deeper pages repeat the last one.
 MAX_PAGE = 25
+CAP = 1000
+ADS_PER_PAGE = 40
+# Starting price bands in UAH. A band with more than CAP ads is halved until it fits,
+# so every car is reachable even though one query only shows 1000 of them.
+SEED_BANDS = (0, 40_000, 100_000, 200_000, 400_000, 800_000, 1_600_000, 3_200_000, 1_000_000_000)
 
 
 class OlxSource:
     source = Source.OLX
+    # The OLX catalogue fits in one run, so every run starts from the first band.
+    position = 0
 
-    def page_url(self, page: int) -> str:
+    def page_url(
+        self, page: int, price_from: int | None = None, price_to: int | None = None
+    ) -> str:
         if page < 0 or page >= MAX_PAGE:
             raise ValueError(f"OLX pages are 0..{MAX_PAGE - 1}")
         # Newest first, as for AUTO.RIA; OLX numbers pages from 1.
         query = {"search[order]": "created_at:desc"}
+        if price_from is not None:
+            query["search[filter_float_price:from]"] = str(price_from)
+        if price_to is not None:
+            query["search[filter_float_price:to]"] = str(price_to)
         if page:
             query["page"] = str(page + 1)
         return f"{BASE_URL}?{urlencode(query)}"
 
+    def walk(self, resume: int = 0) -> Walk:
+        """Visit every price band, halving any band that OLX would cut at 1000 ads.
+
+        ``resume`` is ignored: the whole OLX catalogue fits in one run.
+        """
+        bands = list(itertools.pairwise(SEED_BANDS))[::-1]
+        while bands:
+            low, high = bands.pop()
+            first = yield self.page_url(0, low, high - 1)
+            if first is None or first.total is None:
+                continue  # the probe failed: the collector has logged it, move on
+            if first.total >= CAP and high - low > 1:
+                middle = (low + high) // 2
+                bands += [(middle, high), (low, middle)]
+                continue
+            pages = min(MAX_PAGE, math.ceil(first.total / ADS_PER_PAGE))
+            for page in range(1, pages):
+                result = yield self.page_url(page, low, high - 1)
+                if result is not None and not result.listings:
+                    break
+
     def parse(self, html: str, rates_to_uah: Mapping[str, float]) -> list[Listing]:
+        return self.parse_page(html, rates_to_uah).listings
+
+    def parse_page(self, html: str, rates_to_uah: Mapping[str, float]) -> Page:
         state = string_encoded_object(html, "__PRERENDERED_STATE__")
         try:
-            ads = state["listing"]["listing"]["ads"]
+            listing_state = state["listing"]["listing"]
+            ads = listing_state["ads"]
             categories = state["categories"]["list"]
         except (KeyError, TypeError) as exc:
             raise ParseError(f"OLX state layout changed: {exc}") from exc
@@ -41,7 +81,8 @@ class OlxSource:
             listing = _to_listing(ad, categories, rates_to_uah)
             if listing is not None:
                 listings.setdefault(listing.external_id, listing)
-        return list(listings.values())
+        total = listing_state.get("totalElements")
+        return Page(list(listings.values()), total if isinstance(total, int) else None)
 
 
 def _to_listing(
