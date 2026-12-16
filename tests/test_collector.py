@@ -3,11 +3,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from carscope.services.collector import Collector
 from carscope.sources.autoria import AutoRiaSource
 from carscope.sources.http import FetchError
+from carscope.storage.models import SweepRow
 from carscope.storage.repository import ListingRepository
 from tests.conftest import RATES
 from tests.pages import autoria_card, autoria_page
@@ -89,3 +91,44 @@ async def test_run_saves_and_resumes_the_crawl_position(sessions: sessionmaker[S
     assert requested[0] == 0 and requested[-5:] == [60, 61, 62, 63, 64]
     with sessions() as session:
         assert ListingRepository(session).cursor("autoria") == 65
+
+
+async def test_sweep_closes_only_when_every_page_was_visited(
+    sessions: sessionmaker[Session],
+) -> None:
+    pages: dict[int, str | Exception] = {
+        page: autoria_page([autoria_card(page + 1)]) for page in range(50)
+    }
+
+    def finished() -> list[bool]:
+        with sessions() as session:
+            return [row.finished_at is not None for row in session.scalars(select(SweepRow))]
+
+    collector = Collector(FakeFetcher(pages), sessions, clock)
+    await collector.run(AutoRiaSource(), RATES, max_pages=45)
+    assert finished() == [False]
+    await collector.run(AutoRiaSource(), RATES)  # resumes and reaches the empty page
+    assert finished() == [True]
+    await collector.run(AutoRiaSource(), RATES, max_pages=3)  # the next sweep begins
+    assert finished() == [True, False]
+
+
+async def test_details_reach_the_database(sessions: sessionmaker[Session]) -> None:
+    card = autoria_card(
+        1,
+        subtitle="F10  •  530d AT (258 к.с.)  •  M-Sport",
+        description="Не битий, тел. 067 000 00 00",
+        published="2 дні тому",
+        labels=["Не на ходу"],
+    )
+    await Collector(FakeFetcher({0: autoria_page([card])}), sessions, clock).run(
+        AutoRiaSource(), RATES
+    )
+    with sessions() as session:
+        [row] = ListingRepository(session).active(clock())
+        assert row.details is not None
+        assert (row.details.generation, row.details.power_hp) == ("F10", 258)
+        assert (row.details.trim, row.details.drivable) == ("M-Sport", False)
+        assert len(row.details.words) == 4  # two words, two bytes each, no phone number
+        assert row.posted_at is not None
+        assert row.posted_at.day == 29

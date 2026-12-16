@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from carscope.api.app import create_app
 from carscope.domain.listing import Fuel, Gearbox, Source
 from carscope.services.exporter import export
+from carscope.storage.history import HistoryRepository
 from carscope.storage.models import ScrapeRunRow
 from carscope.storage.repository import ListingRepository
 from tests.factories import make_listing
@@ -79,7 +80,7 @@ def test_prices_stats_runs_health(seeded: sessionmaker[Session]) -> None:
 
 def test_export_writes_dashboard_files(seeded: sessionmaker[Session], tmp_path: Path) -> None:
     with seeded.begin() as session:
-        result = export(ListingRepository(session), tmp_path)
+        result = export(ListingRepository(session), HistoryRepository(session), tmp_path)
     assert result == {"listings": 4, "cross_posted": 2}
     cars = json.loads((tmp_path / "cars.json").read_text("utf-8"))
     details = json.loads((tmp_path / "details" / "0.json").read_text("utf-8"))

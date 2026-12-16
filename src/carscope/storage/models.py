@@ -12,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     UniqueConstraint,
 )
@@ -57,11 +58,30 @@ class ListingRow(Base):
         back_populates="listing", cascade="all, delete-orphan", order_by="PricePointRow.seen_on"
     )
 
+    details: Mapped[ListingDetailsRow | None] = relationship(cascade="all, delete-orphan")
+
     __table_args__ = (
         Index("ix_listings_make_model", "make_slug", "model_slug"),
         Index("ix_listings_region", "region"),
         Index("ix_listings_last_seen", "last_seen_at"),
     )
+
+
+class ListingDetailsRow(Base):
+    """What the ad says beyond the form fields. A separate table, so that databases created
+    before it existed need no migration."""
+
+    __tablename__ = "listing_details"
+
+    listing_id: Mapped[int] = mapped_column(
+        ForeignKey("listings.id", ondelete="CASCADE"), primary_key=True
+    )
+    generation: Mapped[str | None] = mapped_column(String(48))
+    power_hp: Mapped[int | None] = mapped_column(Integer)
+    trim: Mapped[str | None] = mapped_column(String(48))
+    drivable: Mapped[bool | None] = mapped_column(Boolean)
+    # Little-endian uint16 word codes, see ``carscope.domain.description``.
+    words: Mapped[bytes] = mapped_column(LargeBinary, default=b"")
 
 
 class PricePointRow(Base):
@@ -101,3 +121,17 @@ class CrawlCursorRow(Base):
 
     source: Mapped[str] = mapped_column(String(16), primary_key=True)
     next_page: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class SweepRow(Base):
+    """One full pass over a source, possibly spread over several runs.
+
+    Only complete passes can tell that an ad has disappeared.
+    """
+
+    __tablename__ = "sweeps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(16), index=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

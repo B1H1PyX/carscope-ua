@@ -20,6 +20,9 @@ def autoria_card(
     info: list[tuple[str, str]] | None = None,
     alt: str = "Седан BMW 5 Series 2017 в Києві",
     labels: list[str] | None = None,
+    description: str = "",
+    subtitle: str | None = None,
+    published: str | None = None,
 ) -> dict[str, Any]:
     info = info or [
         ("ic_16_speedometer", "265 тис. км"),
@@ -32,6 +35,9 @@ def autoria_card(
         "type": "Auto",
         "link": f"https://auto.ria.com/uk/auto_{make}_{model}_{ad_id}.html",
         "title": {"content": title},
+        "subtitle": subtitle,
+        "description": {"content": description},
+        "publishTime": published,
         "price": {"UAH": uah, "USD": usd},
         "photos": [
             {

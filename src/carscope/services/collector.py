@@ -64,7 +64,11 @@ class Collector:
         requested = consecutive_failures = 0
         error: str | None = None
         with self._sessions.begin() as session:
-            resume = ListingRepository(session).cursor(source.source.value)
+            repo = ListingRepository(session)
+            resume = repo.cursor(source.source.value)
+            if not resume:
+                repo.drop_sweep(source.source.value)
+                repo.open_sweep(source.source.value, started)
         if resume:
             logger.info("%s: resuming the full crawl at page %d", source.source, resume)
         plan = source.walk(resume)
@@ -131,5 +135,7 @@ class Collector:
                 )
             )
             repo.save_cursor(report.source, source.position)
+            if url is None:  # the plan ran to its end: every page was visited
+                repo.close_sweep(report.source, self._clock())
             repo.fill_missing_regions()
         return report

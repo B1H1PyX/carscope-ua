@@ -60,7 +60,7 @@ h3 { font-size: 15px; font-weight: 600; }
 }
 .lang:hover { border-color: var(--series-1); }
 .lang + .gh { margin-left: 12px; }
-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; padding-bottom: 24px; }
+main.wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-top: 16px; padding-bottom: 24px; }
 
 .filters { padding: 16px; }
 .filter-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
@@ -148,6 +148,16 @@ button.bar-row:hover, .is-active .bar-row { background: var(--grid); }
 .runs th, .runs td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--border); }
 .runs th { color: var(--text-secondary); font-weight: 500; }
 .foot { padding-bottom: 32px; }
+
+.tabs { display: flex; gap: 20px; }
+.tabs button { font: inherit; font-weight: 600; background: none; border: 0; border-bottom: 3px solid transparent; padding: 6px 0; color: var(--text-secondary); cursor: pointer; }
+.tabs button[aria-current] { color: var(--text-primary); border-color: var(--series-1); }
+.history-main { padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.history-main p { margin: 0; }
+.history-main .plot { max-height: 320px; }
+.history-head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; }
+.history-fact b { font-size: 30px; font-variant-numeric: tabular-nums; }
+.collecting { padding: 28px 12px; text-align: center; color: var(--text-secondary); }
 
 @media (max-width: 640px) {
   .charts { grid-template-columns: 1fr; }

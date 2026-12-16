@@ -2,13 +2,14 @@
 
 Only vehicle facts, price and a coarse location are kept. Seller names, phone
 numbers, licence plates, VINs and exact coordinates are dropped on purpose: the
-dashboard is market analytics, not a copy of anyone's personal data.
+dashboard is market analytics, not a copy of anyone's personal data. Descriptions are kept only
+as word codes (see ``description``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 
 
@@ -69,6 +70,13 @@ class Listing:
     accident: bool | None = None
     photo_url: str | None = None
     posted_at: datetime | None = None
+    # For sites that show only a relative time ("5 days ago").
+    age: timedelta | None = None
+    generation: str | None = None
+    power_hp: int | None = None
+    trim: str | None = None
+    drivable: bool | None = None
+    words: tuple[int, ...] = ()
     tags: tuple[str, ...] = field(default_factory=tuple)
 
     @property

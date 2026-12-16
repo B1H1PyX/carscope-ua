@@ -29,6 +29,8 @@ turns them into an analytical dashboard:
   price histogram, median price by make / model / year, listings by region and fuel, new listings per day.
 - **Price history**: every listing keeps one price point per day, so the dashboard shows price cuts and a
   sparkline on each card.
+- **Market history**: value lost per year of age for every common model, a weekly price index and the time ads
+  stay up.
 - **Cross-posting detection**: the same car on both sites is flagged (same make, model, year, mileage band,
   city, price within 5%), not merged.
 - **Two languages**: the whole interface is in Ukrainian and English. In English, oblasts get their usual
@@ -85,7 +87,17 @@ flowchart LR
    cards have a city but no oblast, so the oblast is learned from OLX listings in the same city.
 3. **Store.** Listings are upserted by `source:id`. A price point is written per listing per day, only when
    the price changes. Each run is logged (pages, new listings, price changes, errors).
-4. **Publish.** `carscope export` writes static files for the dashboard, laid out for a market of a few
+   - Each full pass over a site is logged as a sweep. An ad counts as gone only when two sweeps in a row did not
+     find it, because ads move between pages while a sweep runs.
+   - Descriptions become sets of hashed word stems ([description.py](src/carscope/domain/description.py)). They
+     let [CarWorth UA](https://github.com/B1H1PyX/carworth-ua) learn from what sellers write without the public
+     database holding their text.
+4. **Analyse.** [history.py](src/carscope/domain/history.py) turns the database into market history:
+   - *Depreciation* is a log-linear fit of the median price by model year. It compares cars on sale today.
+   - *Ad lifetime* is a Kaplan-Meier curve with delayed entry: every ad counts only for the days it was watched.
+   - *The price index* compares the same model and year in neighbouring weeks and chains the steps, so a changing
+     mix of cars does not look like a price move.
+5. **Publish.** `carscope export` writes static files for the dashboard, laid out for a market of a few
    hundred thousand cars:
    - `cars.json` stores each field as a column of small integers, and every repeated string (make, model,
      city, oblast) only once in a lookup list. That is about 55 bytes per car before gzip.
@@ -101,7 +113,7 @@ flowchart LR
 - At least 3 seconds between requests to one host, plus jitter. `429` and `5xx` back off exponentially and
   honour `Retry-After`. A run stops after 3 failed pages in a row.
 - The client sends an honest User-Agent with a link to this repository.
-- Only vehicle facts, price, city and a photo link are stored. Seller names, phone numbers, licence plates,
+- Only vehicle facts, price, city, a photo link and word codes of the description are stored. Seller names, phone numbers, licence plates,
   VINs and exact coordinates are dropped during parsing and never reach the database.
 - Each card links to the original listing. This is a non-commercial study project, not affiliated with
   AUTO.RIA or OLX.
@@ -177,7 +189,6 @@ with the data collected so far.
 
 - Real-estate module on the same core: rent and sale, price per m², renovation level.
 - Telegram alerts for saved filters ("Toyota RAV4 under $20k in Lviv oblast").
-- Fair-price score: compare a listing with similar cars (make, model, year, mileage, region).
 - PostgreSQL and a scheduled worker for real-time search.
 
 

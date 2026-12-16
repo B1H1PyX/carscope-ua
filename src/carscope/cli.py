@@ -21,6 +21,7 @@ from carscope.sources.base import MarketplaceSource
 from carscope.sources.http import PoliteClient
 from carscope.sources.olx import OlxSource
 from carscope.storage.db import make_engine, make_session_factory
+from carscope.storage.history import HistoryRepository
 from carscope.storage.repository import ListingRepository
 
 SOURCES: dict[str, type[AutoRiaSource] | type[OlxSource]] = {
@@ -94,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "export":
         try:
             with sessions.begin() as session:
-                result = export(ListingRepository(session), args.out)
+                result = export(ListingRepository(session), HistoryRepository(session), args.out)
         finally:
             # Close pooled SQLite connections now, not whenever they are collected.
             engine.dispose()

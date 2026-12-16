@@ -8,6 +8,7 @@ The full market is a few hundred thousand cars, so the files are laid out for si
 * ``details/<n>.json`` - link, photo and price history, ``DETAIL_CHUNK`` cars per file in
   the same order, fetched only for the cards on screen.
 * ``market.json`` - run history and totals computed here once.
+* ``history.json`` - depreciation, ad lifetimes and the price index.
 """
 
 from __future__ import annotations
@@ -22,6 +23,8 @@ from typing import Any
 
 from carscope import __version__
 from carscope.domain.analytics import cross_posted, group_prices, price_drop, seller_prices
+from carscope.services.market_history import build_history
+from carscope.storage.history import HistoryRepository
 from carscope.storage.models import ListingRow, ScrapeRunRow
 from carscope.storage.repository import ListingRepository
 
@@ -165,7 +168,12 @@ def build_market(rows: Sequence[ListingRow], runs: Sequence[ScrapeRunRow]) -> di
     }
 
 
-def export(repo: ListingRepository, out_dir: Path, now: datetime | None = None) -> dict[str, int]:
+def export(
+    repo: ListingRepository,
+    history: HistoryRepository,
+    out_dir: Path,
+    now: datetime | None = None,
+) -> dict[str, int]:
     now = now or datetime.now(UTC)
     # Newest first, so the default "newest" view needs only the first detail files.
     rows = sorted(
@@ -192,6 +200,7 @@ def export(repo: ListingRepository, out_dir: Path, now: datetime | None = None) 
     staging.replace(detail_dir)
     _write_json(out_dir / "cars.json", cars)
     _write_json(out_dir / "market.json", market)
+    _write_json(out_dir / "history.json", build_history(rows, history, now))
     (out_dir / "listings.json").unlink(missing_ok=True)  # the pre-0.2 single-file format
     return {"listings": len(rows), "cross_posted": len(flagged)}
 

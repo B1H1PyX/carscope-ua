@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from carscope.domain import normalize as norm
+from carscope.domain.description import word_codes
 from carscope.domain.listing import Listing, Source
 from carscope.sources.base import Page, ParseError, Walk
 from carscope.sources.embedded_json import string_encoded_object
@@ -155,6 +156,7 @@ def _to_listing(
         accident=_accident(normalized("condition"), params),
         photo_url=_photo(str(photos[0])) if photos else None,
         posted_at=_parse_time(ad.get("createdTime")),
+        words=word_codes(ad.get("description")),
     )
 
 

@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-16
+
+### Added
+- Market history tab: how much value each model loses per year of age, which models keep it best, a weekly
+  price index, and how long ads stay up. The last two appear once enough days have been collected.
+- Ad lifetimes use a Kaplan-Meier curve with delayed entry, so ads that are still on sale and ads posted
+  before the first crawl are counted correctly. An ad counts as gone only after two full sweeps without it.
+- Horsepower, generation, trim, "does not run" label and publication date from AUTO.RIA cards.
+- Descriptions, stored only as sets of hashed word stems: no text, numbers or order. They need no extra
+  requests, because both sites include them in the search pages.
+
 ## [0.2.1] - 2026-12-16
 
 ### Fixed

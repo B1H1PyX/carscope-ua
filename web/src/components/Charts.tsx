@@ -218,3 +218,64 @@ export function Sparkline({ values }: { values: (number | null)[] }) {
     </svg>
   )
 }
+
+export interface TrendPoint { label: string; value: number; tip: string }
+
+/** One series over an ordered axis, with the hovered point read out above the plot. */
+export function TrendLine({ title, points, format, fromZero = true }: {
+  title: string
+  points: TrendPoint[]
+  format: (value: number) => string
+  fromZero?: boolean
+}) {
+  const { t } = useI18n()
+  const [hover, setHover] = useState<number | null>(null)
+  const values = points.map((point) => point.value)
+  const high = Math.max(...values)
+  const low = fromZero ? 0 : Math.min(...values)
+  const pad = fromZero ? 0 : Math.max((high - low) * 0.2, high * 0.01)
+  const [bottom, top] = [low - pad, high + pad || 1]
+  const left = 62
+  const innerH = H - PAD.top - PAD.bottom
+  const step = (W - left - PAD.right) / Math.max(points.length - 1, 1)
+  const x = (index: number) => left + index * step
+  const y = (value: number) => PAD.top + innerH - ((value - bottom) / (top - bottom)) * innerH
+  const marks = fromZero
+    ? fractionTicks(top)
+    : [0, 1, 2, 3].map((part) => bottom + ((top - bottom) * part) / 3)
+  const current = hover === null ? null : points[hover]
+  const every = Math.ceil(points.length / 8)
+  return (
+    <div>
+      <p className="muted small trend-read">{current ? current.tip : t.trendHint}</p>
+      <svg viewBox={`0 0 ${W} ${H}`} className="plot" role="img" onMouseLeave={() => setHover(null)}
+        aria-label={`${title}. ${points[0].tip}; ${points[points.length - 1].tip}`}>
+        {marks.map((mark) => (
+          <g key={mark}>
+            <line x1={left} x2={W - PAD.right} y1={y(mark)} y2={y(mark)} className="grid" />
+            <text x={left - 6} y={y(mark) + 4} className="axis" textAnchor="end">{format(mark)}</text>
+          </g>
+        ))}
+        <polyline points={points.map((point, index) => `${x(index)},${y(point.value)}`).join(' ')} className="line" />
+        {current && hover !== null && (
+          <>
+            <line x1={x(hover)} x2={x(hover)} y1={PAD.top} y2={PAD.top + innerH} className="crosshair" />
+            <circle cx={x(hover)} cy={y(current.value)} r={4} className="dot" />
+          </>
+        )}
+        {points.map((point, index) => (
+          <rect key={point.label} x={x(index) - step / 2} y={PAD.top} width={step} height={innerH} fill="transparent"
+            onMouseEnter={() => setHover(index)} onClick={() => setHover(index)} />
+        ))}
+        {points.map((point, index) => index % every === 0 && (
+          <text key={point.label} x={x(index)} y={H - 12} className="axis" textAnchor="middle">{point.label}</text>
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+/** Like `ticks`, but also for values below 1 (shares). */
+function fractionTicks(max: number): number[] {
+  return max > 4 ? ticks(max) : [0, 0.25, 0.5, 0.75, 1].map((part) => part * max)
+}

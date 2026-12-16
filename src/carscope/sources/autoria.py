@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from carscope.domain import normalize as norm
+from carscope.domain.description import parse_age, parse_specs, word_codes
 from carscope.domain.listing import Listing, Source
 from carscope.sources.base import Page, ParseError, Walk
 from carscope.sources.embedded_json import object_after
@@ -111,6 +112,7 @@ def _to_listing(card: dict[str, Any]) -> Listing | None:
     photos = card.get("photos") or []
     first_photo = photos[0] if photos else {}
     price = card.get("price") or {}
+    specs = parse_specs(card.get("subtitle"))
     label_text = " ".join(_texts(card.get("labels") or [])).lower()
 
     return Listing(
@@ -135,6 +137,12 @@ def _to_listing(card: dict[str, Any]) -> Listing | None:
         region=region,
         accident=True if "дтп" in label_text else None,
         photo_url=(first_photo.get("formats") or {}).get("middle") or first_photo.get("src"),
+        age=parse_age(card.get("publishTime")),
+        generation=specs.generation,
+        power_hp=specs.power_hp,
+        trim=specs.trim,
+        drivable=False if "не на ходу" in label_text else None,
+        words=word_codes((card.get("description") or {}).get("content")),
     )
 
 

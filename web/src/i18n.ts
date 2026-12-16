@@ -11,6 +11,26 @@ const uk = {
   loadError: 'Не вдалося завантажити дані:',
   footer:
     "Дані зібрано з публічних сторінок пошуку з дотриманням robots.txt. Імена й телефони продавців, номерні знаки та VIN не зберігаються. Ціни в USD за курсом НБУ. Це навчальний проєкт, не пов'язаний з AUTO.RIA чи OLX.",
+  tabs: { market: 'Ринок зараз', history: 'Історія ринку' },
+  trendHint: 'Наведіть на графік, щоб побачити значення',
+  depreciation: 'Як дешевшає авто',
+  lossText: (model: string) => `ціни втрачає ${model} з кожним роком віку`,
+  priceByAge: 'Медіанна ціна за роком випуску',
+  depreciationNote: 'Порівняно авто різних років, які продаються зараз. Різниця між поколіннями теж входить у цю цифру.',
+  modelDays: (days: string) => `Половина оголошень зникає з AUTO.RIA за ${days} дн.`,
+  keepValue: 'Найкраще тримають ціну',
+  loseValue: 'Найшвидше дешевшають',
+  lossListNote: 'Втрата ціни за рік віку. Моделі, яких у продажу від 800',
+  priceIndex: 'Рівень цін на ринку',
+  priceIndexNote: 'Перший тиждень = 100. Порівнюються ті самі моделі й роки, тому склад ринку не викривляє результат',
+  collectingIndex: (since: string) => `Від ${since} збираємо дані. Графік з'явиться, коли мине три повні тижні.`,
+  cutsText: (share: string, cut: string) => `Ціну вже знизили в ${share} оголошень, зазвичай на ${cut}.`,
+  lifetime: 'Скільки живе оголошення',
+  lifetimeNote: 'Частка оголошень, які ще не зняли. Зняте оголошення не завжди означає продаж',
+  collectingLifetime: (since: string) => `Від ${since} стежимо за оголошеннями. Для надійної цифри треба щонайменше тиждень і кілька повних обходів сайтів.`,
+  lifetimeMedian: (days: string) => `половину оголошень знімають за ${days} дн.`,
+  lifetimeLong: (days: string) => `більше половини оголошень висить довше, ніж ${days} дн.`,
+  lifetimeTip: (days: string, share: string) => `Через ${days} дн. ще в продажу ${share}`,
   langSwitch: 'English',
   filters: 'Фільтри',
   search: 'Пошук',
@@ -107,6 +127,26 @@ const en: Strings = {
   loadError: 'Could not load the data:',
   footer:
     'Collected from public search pages in line with robots.txt. Seller names, phone numbers, licence plates and VINs are not stored. Prices in USD at the National Bank of Ukraine rate. A study project, not affiliated with AUTO.RIA or OLX.',
+  tabs: { market: 'Market now', history: 'Market history' },
+  trendHint: 'Hover the chart to see values',
+  depreciation: 'How cars lose value',
+  lossText: (model) => `of its price is lost by a ${model} with each year of age`,
+  priceByAge: 'Median price by model year',
+  depreciationNote: 'This compares cars of different years on sale now. Differences between generations are part of the figure.',
+  modelDays: (days) => `Half of the ads leave AUTO.RIA within ${days} days.`,
+  keepValue: 'Keep their value best',
+  loseValue: 'Lose value fastest',
+  lossListNote: 'Price lost per year of age. Models with at least 800 ads',
+  priceIndex: 'Market price level',
+  priceIndexNote: 'First week = 100. Only the same models and years are compared, so a changing mix of cars does not distort it',
+  collectingIndex: (since) => `Collecting data since ${since}. The chart appears after three full weeks.`,
+  cutsText: (share, cut) => `${share} of ads have already cut the price, typically by ${cut}.`,
+  lifetime: 'How long ads stay up',
+  lifetimeNote: 'Share of ads not yet taken down. A removed ad does not always mean a sale',
+  collectingLifetime: (since) => `Watching ads since ${since}. A reliable figure needs at least a week and several full crawls.`,
+  lifetimeMedian: (days) => `half of the ads are taken down within ${days} days.`,
+  lifetimeLong: (days) => `more than half of the ads stay up longer than ${days} days.`,
+  lifetimeTip: (days, share) => `After ${days} days ${share} are still on sale`,
   langSwitch: 'Українська',
   filters: 'Filters',
   search: 'Search',
@@ -269,6 +309,7 @@ export interface I18n {
   locale: string
   setLang: (lang: Lang) => void
   num: (value: number) => string
+  percent: (share: number) => string
   usd: (value: number | null | undefined) => string
   km: (value: number | null) => string
   day: (isoDay: string) => string
@@ -283,6 +324,7 @@ export function makeI18n(lang: Lang, setLang: (lang: Lang) => void = () => {}): 
   const num = (value: number) => Math.round(value).toLocaleString(locale)
   return {
     lang, t, locale, setLang, num,
+    percent: (share) => `${(share * 100).toLocaleString(locale, { maximumFractionDigits: 1 })}%`,
     usd: (value) => (value === null || value === undefined ? '-' : `$${num(value)}`),
     km: (value) =>
       value === null ? t.mileageUnknown : value === 0 ? t.brandNew : `${num(value / 1000)} ${t.thousandKm}`,

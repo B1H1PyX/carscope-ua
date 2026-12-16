@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { BarList, DailyLine, Histogram } from './components/Charts'
 import { FilterBar } from './components/FilterBar'
+import { HistoryView } from './components/HistoryView'
 import { Listings } from './components/Listings'
 import {
   applyFilters, loadData, sortedNumbers, filtersFromQuery, filtersToQuery, groupBy, percentile, priceBins,
@@ -9,6 +10,8 @@ import {
 import { I18nContext, LANG_KEY, detectLang, makeI18n, useI18n, type Lang } from './i18n'
 
 const REPO_URL = 'https://github.com/B1H1PyX/carscope-ua'
+
+type View = 'market' | 'history'
 
 type State =
   | { status: 'loading' }
@@ -38,6 +41,7 @@ function Dashboard() {
   const { t } = useI18n()
   const [state, setState] = useState<State>({ status: 'loading' })
   const [filters, setFilters] = useState<Filters>(() => filtersFromQuery(window.location.search))
+  const [view, setView] = useState<View>(() => (window.location.hash === '#history' ? 'history' : 'market'))
   // Filtering thousands of rows on each keystroke is cheap, but deferring keeps typing smooth.
   const deferred = useDeferredValue(filters)
 
@@ -51,8 +55,14 @@ function Dashboard() {
 
   useEffect(() => {
     const query = filtersToQuery(filters)
-    if (query !== window.location.search) window.history.replaceState(null, '', `${window.location.pathname}${query}`)
+    if (query !== window.location.search) window.history.replaceState(null, '', `${window.location.pathname}${query}${window.location.hash}`)
   }, [filters])
+
+  const open = (next: View) => {
+    setView(next)
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${next === 'history' ? '#history' : ''}`)
+    window.scrollTo(0, 0)
+  }
 
   const cars = state.status === 'ready' ? state.cars : []
   const filtered = useMemo(() => applyFilters(cars, deferred), [cars, deferred])
@@ -63,17 +73,32 @@ function Dashboard() {
   }
 
   return (
-    <Shell market={state.market}>
-      <FilterBar cars={cars} filters={filters} onChange={setFilters} />
-      <Summary cars={filtered} total={cars.length} />
-      <Charts cars={filtered} filters={filters} onFilters={setFilters} />
-      <Listings cars={filtered} details={state.details} />
+    <Shell market={state.market} tabs={<Tabs view={view} onOpen={open} />}>
+      {view === 'history' ? <HistoryView /> : (
+        <>
+          <FilterBar cars={cars} filters={filters} onChange={setFilters} />
+          <Summary cars={filtered} total={cars.length} />
+          <Charts cars={filtered} filters={filters} onFilters={setFilters} />
+          <Listings cars={filtered} details={state.details} />
+        </>
+      )}
       <About market={state.market} />
     </Shell>
   )
 }
 
-function Shell({ children, market }: { children: ReactNode; market?: Market }) {
+function Tabs({ view, onOpen }: { view: View; onOpen: (view: View) => void }) {
+  const { t } = useI18n()
+  return (
+    <nav className="wrap tabs">
+      {(['market', 'history'] as const).map((name) => (
+        <button key={name} type="button" aria-current={view === name ? 'page' : undefined} onClick={() => onOpen(name)}>{t.tabs[name]}</button>
+      ))}
+    </nav>
+  )
+}
+
+function Shell({ children, market, tabs }: { children: ReactNode; market?: Market; tabs?: ReactNode }) {
   const { t, lang, locale, setLang } = useI18n()
   return (
     <>
@@ -90,6 +115,7 @@ function Shell({ children, market }: { children: ReactNode; market?: Market }) {
             onClick={() => setLang(lang === 'en' ? 'uk' : 'en')}>{t.langSwitch}</button>
           <a className="gh" href={REPO_URL} target="_blank" rel="noopener noreferrer">GitHub</a>
         </div>
+        {tabs}
       </header>
       <main className="wrap">{children}</main>
       <footer className="wrap foot muted small">

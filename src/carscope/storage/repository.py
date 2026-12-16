@@ -11,13 +11,21 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from carscope.domain.analytics import is_price_change
+from carscope.domain.description import pack_codes
 from carscope.domain.listing import Listing
-from carscope.storage.models import CrawlCursorRow, ListingRow, PricePointRow, ScrapeRunRow
+from carscope.storage.history import as_utc
+from carscope.storage.models import (
+    CrawlCursorRow,
+    ListingDetailsRow,
+    ListingRow,
+    PricePointRow,
+    ScrapeRunRow,
+    SweepRow,
+)
 
 _COPIED_FIELDS = (
     "url", "title", "make", "model", "make_slug", "model_slug", "year", "price_usd",
     "price_uah", "mileage_km", "engine_l", "city", "region", "accident", "photo_url",
-    "posted_at",
 )  # fmt: skip
 
 
@@ -44,7 +52,7 @@ class ListingRepository:
             for row in self._session.scalars(
                 select(ListingRow)
                 .where(ListingRow.key.in_(keys))
-                .options(selectinload(ListingRow.prices))
+                .options(selectinload(ListingRow.prices), selectinload(ListingRow.details))
             )
         }
         created = price_changes = 0
@@ -72,6 +80,8 @@ class ListingRepository:
             row.body = listing.body.value if listing.body else None
             row.city_key = listing.city.lower() if listing.city else None
             row.last_seen_at = seen_at
+            row.posted_at = _earliest(row.posted_at, _posted_at(listing, seen_at))
+            _copy_details(listing, row)
             last = row.prices[-1] if row.prices else None
             if last is not None and last.seen_on == today:
                 if changed:
@@ -136,9 +146,56 @@ class ListingRepository:
             row.next_page = next_page
         self._session.flush()
 
+    def open_sweep(self, source: str, started_at: datetime) -> None:
+        """Start a full pass unless one is already under way."""
+        if self._unfinished_sweep(source) is None:
+            self._session.add(SweepRow(source=source, started_at=started_at))
+            self._session.flush()
+
+    def close_sweep(self, source: str, finished_at: datetime) -> None:
+        sweep = self._unfinished_sweep(source)
+        if sweep is not None:
+            sweep.finished_at = finished_at
+            self._session.flush()
+
+    def drop_sweep(self, source: str) -> None:
+        """Forget a pass that cannot be completed, so its gaps do not look like sales."""
+        sweep = self._unfinished_sweep(source)
+        if sweep is not None:
+            self._session.delete(sweep)
+            self._session.flush()
+
+    def _unfinished_sweep(self, source: str) -> SweepRow | None:
+        return self._session.scalars(
+            select(SweepRow).where(SweepRow.source == source, SweepRow.finished_at.is_(None))
+        ).first()
+
     def recent_runs(self, limit: int = 20) -> list[ScrapeRunRow]:
         return list(
             self._session.scalars(
                 select(ScrapeRunRow).order_by(ScrapeRunRow.started_at.desc()).limit(limit)
             )
         )
+
+
+def _posted_at(listing: Listing, seen_at: datetime) -> datetime | None:
+    if listing.posted_at is not None:
+        return as_utc(listing.posted_at)
+    return seen_at - listing.age if listing.age is not None else None
+
+
+def _earliest(known: datetime | None, new: datetime | None) -> datetime | None:
+    """Renewing an ad resets the date on the site; the first date is the real one."""
+    if known is None or new is None:
+        return known or new
+    return min(as_utc(known), as_utc(new))
+
+
+def _copy_details(listing: Listing, row: ListingRow) -> None:
+    if row.details is None:
+        row.details = ListingDetailsRow()
+    row.details.generation = listing.generation
+    row.details.power_hp = listing.power_hp
+    row.details.trim = listing.trim
+    row.details.drivable = listing.drivable
+    row.details.words = pack_codes(listing.words)
