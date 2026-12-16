@@ -90,6 +90,29 @@ class TestAutoRia:
             plan.send(Page([]))
         assert source.position == 0  # finished: the next run starts from the top
 
+    def test_walk_stops_at_the_reported_end(self) -> None:
+        """Past the last page AUTO.RIA redirects to page one, which looks like a normal page."""
+        source = AutoRiaSource()
+        plan = source.walk()
+        next(plan)
+        assert _page(plan.send(Page([autoria_listing()], total=101))) == 1
+        with pytest.raises(StopIteration):
+            plan.send(Page([autoria_listing()], total=101))
+        assert source.position == 0
+
+    def test_walk_gives_up_a_resume_point_past_the_end(self) -> None:
+        source = AutoRiaSource()
+        plan = source.walk(resume=9_192)
+        next(plan)
+        for _ in range(FRESH_PAGES - 1):
+            plan.send(Page([autoria_listing()], total=306_076))
+        with pytest.raises(StopIteration):
+            plan.send(Page([autoria_listing()], total=306_076))
+        assert source.position == 0
+
+    def test_page_reports_the_total(self) -> None:
+        assert AutoRiaSource().parse_page(autoria_page([], total=306_076), RATES).total == 306_076
+
     def test_small_resume_starts_from_the_top(self) -> None:
         assert _page(next(AutoRiaSource().walk(resume=10))) == 0
 

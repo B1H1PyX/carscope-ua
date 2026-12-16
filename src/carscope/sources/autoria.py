@@ -41,7 +41,10 @@ class AutoRiaSource:
         return f"{BASE_URL}?{urlencode(query)}"
 
     def walk(self, resume: int = 0) -> Walk:
-        """Every result page, newest first, until the site returns an empty page.
+        """Every result page, newest first, up to the last one.
+
+        Past the last page the site redirects to the first one instead of returning an empty
+        page, so the end comes from the result count that every page reports.
 
         The catalogue is a few thousand pages, more than one run can read politely.
         ``resume`` continues an unfinished sweep after a short pass over the newest pages.
@@ -51,13 +54,16 @@ class AutoRiaSource:
         if start:
             for page in range(FRESH_PAGES):
                 result = yield self.page_url(page)
-                if result is not None and not result.listings:
+                if result is not None and _is_last(page, result):
                     break
+            if result is not None and _is_last(start - 1, result):
+                self.position = 0  # nothing left: ads were removed since the last run
+                return
         page = start
         while True:
             self.position = page
             result = yield self.page_url(page)
-            if result is not None and not result.listings:
+            if result is not None and _is_last(page, result):
                 self.position = 0  # the sweep is complete: the next run starts over
                 return
             page += 1
@@ -74,7 +80,14 @@ class AutoRiaSource:
             listing = _to_listing(card)
             if listing is not None:
                 listings.setdefault(listing.external_id, listing)
-        return Page(list(listings.values()))
+        results = (state.get("searchPage") or {}).get("searchResultData") or {}
+        return Page(list(listings.values()), total=_positive_int(results.get("count")))
+
+
+def _is_last(page: int, result: Page) -> bool:
+    if not result.listings:
+        return True
+    return result.total is not None and (page + 1) * PAGE_SIZE >= result.total
 
 
 def _cards(node: Any) -> Iterator[dict[str, Any]]:

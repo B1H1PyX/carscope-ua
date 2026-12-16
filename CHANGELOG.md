@@ -4,6 +4,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- The AUTO.RIA crawl now stops at the last result page. The site redirects later pages to the first one, so
+  the crawler kept re-reading it until the time budget ran out and never finished a sweep.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added

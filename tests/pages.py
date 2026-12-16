@@ -56,10 +56,10 @@ def autoria_card(
     }
 
 
-def autoria_page(cards: list[dict[str, Any]]) -> str:
+def autoria_page(cards: list[dict[str, Any]], total: int | None = None) -> str:
     state = {
         "page": {"structures": {"/uk/search/": {"templates": [{"component": {"list": cards}}]}}},
-        "searchPage": {"searchResultData": {"count": len(cards)}},
+        "searchPage": {"searchResultData": {"count": total}},
     }
     return f"<html><script>window.cacheState = false;\n window.__PINIA__ = {json.dumps(state)};</script></html>"
 
