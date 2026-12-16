@@ -13,6 +13,7 @@ from carscope.domain import normalize as norm
 from carscope.domain.listing import Listing, Source
 from carscope.sources.base import Page, ParseError, Walk
 from carscope.sources.embedded_json import string_encoded_object
+from carscope.sources.olx_prices import display_amount, infer_rate, original_usd
 
 BASE_URL = "https://www.olx.ua/uk/transport/legkovye-avtomobili/"
 # OLX serves at most 25 pages (1000 ads) per query; deeper pages repeat the last one.
@@ -76,9 +77,13 @@ class OlxSource:
             categories = state["categories"]["list"]
         except (KeyError, TypeError) as exc:
             raise ParseError(f"OLX state layout changed: {exc}") from exc
+        amounts = [_exact_uah(ad) for ad in ads]
+        olx_rate = infer_rate(
+            [amount for amount in amounts if amount is not None], rates_to_uah.get("USD", 0.0)
+        )
         listings: dict[str, Listing] = {}
         for ad in ads:
-            listing = _to_listing(ad, categories, rates_to_uah)
+            listing = _to_listing(ad, categories, rates_to_uah, olx_rate)
             if listing is not None:
                 listings.setdefault(listing.external_id, listing)
         total = listing_state.get("totalElements")
@@ -89,6 +94,7 @@ def _to_listing(
     ad: dict[str, Any],
     categories: Mapping[str, Any],
     rates_to_uah: Mapping[str, float],
+    olx_rate: float | None,
 ) -> Listing | None:
     if ad.get("status") not in (None, "active"):
         return None
@@ -121,6 +127,10 @@ def _to_listing(
     amount = regular.get("value")
     currency = str(regular.get("currencyCode") or "UAH")
     amount_number = float(amount) if isinstance(amount, (int, float)) else None
+    price_usd = norm.to_usd(amount_number, currency, rates_to_uah)
+    exact_uah = _exact_uah(ad)
+    if olx_rate is not None and exact_uah is not None:
+        price_usd = original_usd(exact_uah, olx_rate) or price_usd
     photos = ad.get("photos") or []
 
     return Listing(
@@ -133,7 +143,7 @@ def _to_listing(
         make_slug=norm.slugify(make),
         model_slug=_SLUG_ALIASES.get(model_slug, model_slug),
         year=int(year_text) if year_text and year_text.isdigit() else None,
-        price_usd=norm.to_usd(amount_number, currency, rates_to_uah),
+        price_usd=price_usd,
         price_uah=norm.to_uah(amount_number, currency, rates_to_uah),
         mileage_km=int(mileage_thousands * 1000) if mileage_thousands is not None else None,
         fuel=norm.parse_fuel(value("fuel_type")),
@@ -150,6 +160,14 @@ def _to_listing(
 
 # OLX slugs that name the same model differently from AUTO.RIA.
 _SLUG_ALIASES = {"eseries": "eclass", "cseries": "cclass", "sseries": "sclass"}
+
+
+def _exact_uah(ad: Mapping[str, Any]) -> float | None:
+    price = ad.get("price") or {}
+    regular = price.get("regularPrice") or {}
+    if regular.get("currencyCode", "UAH") != "UAH":
+        return None
+    return display_amount(price.get("displayValue"))
 
 
 def _model_name(raw: str | None) -> str:

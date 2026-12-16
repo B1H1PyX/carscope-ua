@@ -9,6 +9,9 @@ from typing import Protocol, TypeVar
 
 from carscope.domain.stats import summary, trim_outliers
 
+# Daily currency moves stay below this share of the price.
+RATE_NOISE = 0.015
+
 
 class Priced(Protocol):
     @property
@@ -107,6 +110,30 @@ def cross_posted(cars: Sequence[PricedCar], price_tolerance: float = 0.05) -> se
                 if abs(price_a - price_b) <= price_tolerance * max(price_a, price_b):
                     flagged.update((first, second))
     return flagged
+
+
+def is_price_change(previous: int | None, current: int | None) -> bool:
+    """Whether the seller changed the price, as opposed to the exchange rate moving it.
+
+    A price set in UAH or EUR gets a slightly different USD value every day. Sellers who
+    price in dollars use round numbers, so a small move counts only between round prices.
+    """
+    if previous == current:
+        return False
+    if not previous or not current:
+        return True
+    if abs(current - previous) / previous >= RATE_NOISE:
+        return True
+    return previous % 10 == 0 and current % 10 == 0
+
+
+def seller_prices(prices: Sequence[int | None]) -> list[int | None]:
+    """Price history without exchange-rate noise: the first price and each real change."""
+    kept: list[int | None] = []
+    for price in prices:
+        if not kept or is_price_change(kept[-1], price):
+            kept.append(price)
+    return kept
 
 
 def price_drop(prices: Sequence[int | None]) -> int | None:

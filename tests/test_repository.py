@@ -64,3 +64,16 @@ def test_regions_are_learned_from_olx(sessions: sessionmaker[Session]) -> None:
     with sessions() as session:
         rows = {row.key: row.region for row in ListingRepository(session).active(DAY1)}
     assert rows["autoria:10"] == "Сумська"
+
+
+def test_exchange_rate_moves_are_not_price_changes(sessions: sessionmaker[Session]) -> None:
+    # 2902 -> 2900 is the same ad at another day's rate; 2900 -> 2850 is a real cut.
+    for day, price in enumerate([2_902, 2_900, 2_850]):
+        with sessions.begin() as session:
+            stats = ListingRepository(session).upsert(
+                [make_listing("1", price_usd=price)], DAY1 + timedelta(days=day)
+            )
+        assert stats.price_changes == (1 if day == 2 else 0)
+    with sessions() as session:
+        [row] = ListingRepository(session).active(DAY1)
+        assert [point.price_usd for point in row.prices] == [2_902, 2_850]

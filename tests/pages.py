@@ -72,6 +72,7 @@ def olx_ad(
     gearbox: str = "Автоматична",
     body: str = "Унiверсал",
     status: str = "active",
+    display: str | None = None,
 ) -> dict[str, Any]:
     params = [
         {"key": "model", "value": model[0], "normalizedValue": model[1]},
@@ -90,7 +91,10 @@ def olx_ad(
         "url": f"https://www.olx.ua/d/uk/obyavlenie/car-ID{ad_id}.html",
         "category": {"id": category_id},
         "params": params,
-        "price": {"regularPrice": {"value": price[0], "currencyCode": price[1]} if price else None},
+        "price": {
+            "displayValue": display,
+            "regularPrice": {"value": price[0], "currencyCode": price[1]} if price else None,
+        },
         "location": {"cityName": city, "regionName": region},
         "photos": [f"https://img.example/{ad_id}/image;s=1000x800"],
         "createdTime": "2026-12-01T10:00:00+02:00",

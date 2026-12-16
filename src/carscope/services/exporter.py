@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from carscope import __version__
-from carscope.domain.analytics import cross_posted, group_prices, price_drop
+from carscope.domain.analytics import cross_posted, group_prices, price_drop, seller_prices
 from carscope.storage.models import ListingRow, ScrapeRunRow
 from carscope.storage.repository import ListingRepository
 
@@ -78,7 +78,7 @@ def build_cars(
     }  # fmt: skip
     details: list[list[Any]] = []
     for index, row in enumerate(rows):
-        prices = [point.price_usd for point in row.prices]
+        prices = seller_prices([point.price_usd for point in row.prices])
         model = models(f"{row.make}\x1f{row.model}")
         if model == len(model_slugs):
             model_slugs.append(row.model_slug)

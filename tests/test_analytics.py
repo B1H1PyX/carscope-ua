@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from carscope.domain.analytics import cross_posted, group_prices, price_drop
+from carscope.domain.analytics import cross_posted, group_prices, price_drop, seller_prices
 from carscope.domain.listing import Source
 from carscope.domain.stats import percentile, summary, trim_outliers
 from tests.factories import make_listing
@@ -55,3 +55,11 @@ def test_price_drop() -> None:
     assert price_drop([30_000]) is None
     assert price_drop([30_000, None, 28_500]) == 1_500
     assert price_drop([28_000, 29_000]) is None
+
+
+def test_seller_prices_drop_exchange_rate_noise() -> None:
+    assert seller_prices([2_902, 2_900, 2_899]) == [2_902]
+    assert seller_prices([35_000, 34_900]) == [35_000, 34_900]  # small but round: a real cut
+    assert seller_prices([2_902, 2_700, 2_703]) == [2_902, 2_700]
+    assert seller_prices([None, 5_000, None]) == [None, 5_000, None]
+    assert seller_prices([]) == []

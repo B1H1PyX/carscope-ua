@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-16
+
+### Fixed
+- False price changes: OLX converts dollar prices to hryvnias at its own daily rate, so almost every OLX ad
+  looked repriced each day. The adapter now infers that rate from the page and restores the seller's price.
+- Small moves caused by exchange rates are no longer stored or shown as price cuts, including in the history
+  collected before this version.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

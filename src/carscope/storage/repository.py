@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from carscope.domain.analytics import is_price_change
 from carscope.domain.listing import Listing
 from carscope.storage.models import CrawlCursorRow, ListingRow, PricePointRow, ScrapeRunRow
 
@@ -61,7 +62,8 @@ class ListingRepository:
                 self._session.add(row)
                 existing[listing.key] = row
                 created += 1
-            elif row.price_usd != listing.price_usd and listing.price_usd is not None:
+            changed = is_price_change(row.price_usd, listing.price_usd)
+            if row.prices and changed and listing.price_usd is not None:
                 price_changes += 1
             for field in _COPIED_FIELDS:
                 setattr(row, field, getattr(listing, field))
@@ -72,8 +74,9 @@ class ListingRepository:
             row.last_seen_at = seen_at
             last = row.prices[-1] if row.prices else None
             if last is not None and last.seen_on == today:
-                last.price_usd = listing.price_usd
-            elif last is None or last.price_usd != listing.price_usd:
+                if changed:
+                    last.price_usd = listing.price_usd
+            elif last is None or changed:
                 row.prices.append(PricePointRow(seen_on=today, price_usd=listing.price_usd))
         self._session.flush()
         return UpsertStats(seen=len(listings), created=created, price_changes=price_changes)

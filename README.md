@@ -79,7 +79,9 @@ flowchart LR
      halves the run time without adding load to either one. `--minutes` stops a run in time to save and
      publish what it has.
 2. **Normalise.** "49 тис. км", "Автомат", "Унiверсал" (with a Latin *i*), "5 серія" and "5 Series" become
-   comparable values. UAH and EUR prices are converted to USD at the official NBU rate of the day. AUTO.RIA
+   comparable values. UAH and EUR prices are converted to USD at the official NBU rate of the day. OLX
+   shows dollar prices only as converted hryvnias, so the adapter infers OLX's rate from the page and restores
+   the round price the seller typed. AUTO.RIA
    cards have a city but no oblast, so the oblast is learned from OLX listings in the same city.
 3. **Store.** Listings are upserted by `source:id`. A price point is written per listing per day, only when
    the price changes. Each run is logged (pages, new listings, price changes, errors).

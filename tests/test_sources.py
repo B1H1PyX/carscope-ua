@@ -137,6 +137,27 @@ class TestOlx:
         [car] = OlxSource().parse(olx_page([olx_ad(1, price=(400_000, "UAH"))]), RATES)
         assert (car.price_usd, car.price_uah) == (10_000, 400_000)
 
+    def test_recovers_dollar_prices_hidden_by_olx_conversion(self) -> None:
+        rate = 40.1234  # OLX's own rate, close to but not equal to the NBU one (40)
+        dollars = [2_800, 13_000, 5_500, 7_350, 990, 21_400]
+        ads = [
+            olx_ad(
+                n,
+                price=(int(usd * rate), "UAH"),
+                display=f"{usd * rate:,.2f} грн.".replace(",", " "),
+            )
+            for n, usd in enumerate(dollars)
+        ]
+        ads.append(olx_ad(99, price=(400_000, "UAH"), display="400 000 грн."))
+        cars = OlxSource().parse(olx_page(ads), RATES)
+        # The last seller typed hryvnias, so that price is converted at the NBU rate.
+        assert [car.price_usd for car in cars] == [*dollars, 10_000]
+
+    def test_falls_back_to_nbu_rate_when_too_few_prices_agree(self) -> None:
+        ad = olx_ad(1, price=(112_345, "UAH"), display="112 345.67 грн.")
+        [car] = OlxSource().parse(olx_page([ad]), RATES)
+        assert car.price_usd == round(112_345 / 40)
+
     def test_skips_inactive_unknown_category_and_duplicates(self) -> None:
         ads = [olx_ad(1), olx_ad(1), olx_ad(2, status="removed_by_user"), olx_ad(3, category_id=5)]
         cars = OlxSource().parse(olx_page(ads), RATES)
